@@ -57,8 +57,19 @@ export function ConnectionsScreen() {
   const [openSaved, setOpenSaved] = useState<string | null>(null);
   const [aiWrites, setAiWrites] = useState<AiWriteSettings | null>(null);
   const [message, setMessage] = useState('');
-  // The expired-session banner links here to open sign-in directly.
-  const [reconnecting, setReconnecting] = useState(reconnect === '1');
+  const [reconnecting, setReconnecting] = useState(false);
+  // The expired-session banner links here with ?reconnect=1 to open sign-in directly,
+  // also when this screen is already open; closing the form clears the flag so the
+  // banner can open it again.
+  useEffect(() => {
+    if (reconnect !== '1') return;
+    setKey('');
+    setReconnecting(true);
+  }, [reconnect]);
+  const closeReconnect = () => {
+    setReconnecting(false);
+    if (reconnect) router.setParams({ reconnect: undefined });
+  };
   useEffect(() => {
     if (Platform.OS !== 'web') {
       setAvailable(false);
@@ -474,7 +485,7 @@ export function ConnectionsScreen() {
         <FormDialog
           title="Reconnect your space"
           submitLabel="Sign in"
-          onClose={() => setReconnecting(false)}
+          onClose={closeReconnect}
           onSubmit={async () => {
             await connect(key, false);
             setKey('');
