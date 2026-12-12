@@ -17,7 +17,7 @@ MedKit is a local-first Expo application for responsive Web, iOS, and Android. T
 - Use light, dark, and system themes. Explore synthetic examples in a separate database.
 - Review local checks for expiry, duplicate recorded ingredients, incomplete context, and changed formulations.
 - Give a local MCP client scoped, expiring, read-only access to an explicitly exported snapshot.
-- Run an optional connected Web server with OAuth-protected HTTP MCP, shared server records, and owner-confirmed change requests. Deploy on [Cloudflare Workers + D1](docs/DEPLOYMENT.md), or use the [local Node server](docs/INTEGRATIONS.md#connected-web-and-http-mcp).
+- Run an optional connected Web server with OAuth-protected HTTP MCP, shared server records, and assistant changes that are either saved after confirmation in the chat (with undo) or reviewed in MedKit first. Deploy on [Cloudflare Workers + D1](docs/DEPLOYMENT.md), or use the [local Node server](docs/INTEGRATIONS.md#connected-web-and-http-mcp).
 
 Optional [GitHub sign-in](docs/DEPLOYMENT.md#optional-github-sign-in) opens the same connected account on another device. Hosts can invite GitHub users from **Settings → Invite people**. Each invited person gets a separate empty account on first sign-in. The separate **Use MedKit with an AI assistant** guide explains ChatGPT plugin access, Claude custom connector setup, permissions and confirmed changes. On the Web, **Add medicine** points to it for photo-assisted entry. Local mode and existing backup keys remain available. Public signup is not enabled; MedKit is not listed in the public ChatGPT plugin directory.
 

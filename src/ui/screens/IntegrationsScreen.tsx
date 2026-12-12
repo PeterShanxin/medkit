@@ -51,9 +51,10 @@ export function IntegrationsScreen() {
           <SectionTitle title="Use MedKit with an AI assistant" />
           <View style={{ gap: 16 }}>
             <Copy>
-              Ask about your cabinet, or send a photo of a medicine package and
-              let the assistant prepare the entry. You review each proposed
-              change in MedKit before it is saved.
+              Ask about your cabinet, or send a photo of a medicine package. The
+              assistant shows you a summary and saves the entry once you confirm
+              in the chat. You can undo any saved change in Connections, or
+              choose to review every change there first.
             </Copy>
             <Copy weight="medium">1. Sign in to your MedKit space</Copy>
             <Copy muted>
@@ -148,17 +149,18 @@ export function IntegrationsScreen() {
             <Copy selectable>
               Here is a photo of a medicine package. Read the name, ingredients,
               strength, unit, quantity and expiry, ask me about anything you
-              cannot read, then prepare a request for my review.
+              cannot read, show me a summary, and save it after I confirm.
             </Copy>
             <Copy selectable>
               I actually took [medicine], [amount and unit], at [date, time and
-              time zone]. Prepare a dose record for my review.
+              time zone]. Record the dose after I confirm the summary.
             </Copy>
             <Copy muted>
-              Open the review link, check every detail against the package, then
-              choose Confirm and save. Ask the assistant again to check the
-              saved result. A suggestion or plan is never a record of a dose
-              taken.
+              Check every detail in the summary against the package before you
+              say yes. Symptoms, recoveries and dose corrections still come to
+              Connections for your review, and so does everything if you turn
+              direct saving off. A suggestion or plan is never a record of a
+              dose taken.
             </Copy>
             <Copy muted size={13}>
               Only your authorized connected records are shared. Your AI

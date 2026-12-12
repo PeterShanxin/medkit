@@ -121,8 +121,9 @@ export function MedicineForm({
         <View style={{ gap: 6 }}>
           <Copy muted size={13}>
             Prefer not to type? Send a photo of the package to ChatGPT or Claude
-            connected to MedKit. The assistant prepares the entry for your
-            connected cabinet, and you check it in MedKit before it is saved.
+            connected to MedKit. The assistant reads it, shows you a summary,
+            and saves it to your connected cabinet once you confirm in the chat.
+            You can undo it in Connections.
           </Copy>
           <Link href="/integrations" onPress={onClose}>
             <Copy size={13}>Set up an AI assistant →</Copy>

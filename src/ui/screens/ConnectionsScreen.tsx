@@ -4,8 +4,10 @@ import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { z } from 'zod';
 import {
+  aiWriteSettingsSchema,
   connectionSchema,
   reviewSchema,
+  type AiWriteSettings,
   type Review,
 } from '../../application/connected/contracts';
 import { connectionRequest as request } from '../../storage/connected-client';
@@ -51,6 +53,9 @@ export function ConnectionsScreen() {
     z.infer<typeof connectionSchema>[]
   >([]);
   const [selected, setSelected] = useState<Review | null>(null);
+  const [showAllSaved, setShowAllSaved] = useState(false);
+  const [openSaved, setOpenSaved] = useState<string | null>(null);
+  const [aiWrites, setAiWrites] = useState<AiWriteSettings | null>(null);
   const [message, setMessage] = useState('');
   // The expired-session banner links here to open sign-in directly.
   const [reconnecting, setReconnecting] = useState(reconnect === '1');
@@ -75,12 +80,14 @@ export function ConnectionsScreen() {
   const load = useCallback(async () => {
     if (!connected) return;
     try {
-      const [r, c] = await Promise.all([
+      const [r, c, w] = await Promise.all([
         connectionRequest('reviews'),
         connectionRequest('connections'),
+        connectionRequest('settings/ai-writes'),
       ]);
       setReviews(z.array(reviewSchema).parse(r));
       setConnections(z.array(connectionSchema).parse(c));
+      setAiWrites(aiWriteSettingsSchema.parse(w));
       setError('');
     } catch (cause) {
       setError(
@@ -94,6 +101,7 @@ export function ConnectionsScreen() {
     setSelected(null);
     setReviews([]);
     setConnections([]);
+    setAiWrites(null);
     setMessage('');
   }, [subject]);
   useEffect(() => {
@@ -117,6 +125,10 @@ export function ConnectionsScreen() {
       setWorking(false);
     }
   }
+  const allSavedDirectly = reviews.filter((r) => r.source === 'direct');
+  const savedDirectly = showAllSaved
+    ? allSavedDirectly
+    : allSavedDirectly.slice(0, 10);
   const pending = reviews
     .filter((r) => r.status === 'pending')
     .sort(
@@ -236,8 +248,8 @@ export function ConnectionsScreen() {
                 />
               </SectionTitle>
               <Copy muted size={14}>
-                AI clients prepare changes here. Review the exact details before
-                saving. Nothing is recorded until you confirm.
+                Changes an assistant sends for review wait here. Check the exact
+                details before saving. Nothing is recorded until you confirm.
               </Copy>
               {pending.length === 0 && (
                 <Copy style={{ marginTop: 20 }}>No changes to review.</Copy>
@@ -257,7 +269,7 @@ export function ConnectionsScreen() {
                 </View>
               ))}
               {reviews
-                .filter((r) => r.status !== 'pending')
+                .filter((r) => r.status !== 'pending' && r.source !== 'direct')
                 .slice(0, 5)
                 .map((r) => (
                   <Copy key={r.id} muted size={13} style={{ marginTop: 14 }}>
@@ -269,10 +281,112 @@ export function ConnectionsScreen() {
                         rejected: 'Rejected',
                         expired: 'Expired',
                         stale: 'Needs a new review',
+                        undone: 'Undone',
                       }[r.status]
                     }
                   </Copy>
                 ))}
+            </Panel>
+            <Panel>
+              <SectionTitle title="Saved by assistants" />
+              <Copy muted size={14}>
+                New medicines, stock, actual doses and stock adjustments that
+                you confirmed in an assistant’s chat. Undo keeps the entry in
+                history and archives, discards or corrects it.
+              </Copy>
+              {aiWrites && (
+                <View style={{ marginTop: 16 }}>
+                  <Choice
+                    label="When an assistant adds records"
+                    value={aiWrites.directSave ? 'direct' : 'review'}
+                    options={[
+                      {
+                        value: 'direct',
+                        label: 'Save after I confirm in the chat',
+                      },
+                      { value: 'review', label: 'Wait for my review here' },
+                    ]}
+                    onChange={(value) =>
+                      void action(async () => {
+                        setAiWrites(
+                          aiWriteSettingsSchema.parse(
+                            await connectionRequest('settings/ai-writes', {
+                              directSave: value === 'direct',
+                            }),
+                          ),
+                        );
+                      })
+                    }
+                  />
+                </View>
+              )}
+              {savedDirectly.length === 0 && (
+                <Copy style={{ marginTop: 20 }}>Nothing saved yet.</Copy>
+              )}
+              {savedDirectly.map((r) => (
+                <View key={r.id} style={{ marginTop: 22, gap: 10 }}>
+                  <Copy weight="medium">
+                    {r.title}
+                    {r.details[0] ? ` · ${r.details[0].value}` : ''}
+                  </Copy>
+                  <Copy muted size={13}>
+                    {r.clientName} ·{' '}
+                    {new Date(r.createdAt).toLocaleString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    })}
+                    {r.status === 'undone' ? ' · Undone' : ''}
+                  </Copy>
+                  {openSaved === r.id && (
+                    <View style={{ gap: 8 }}>
+                      <Copy muted size={13}>
+                        {r.userStatement}
+                      </Copy>
+                      {r.details.map((detail, index) => (
+                        <Copy key={index} size={13}>
+                          {detail.label}: {detailValue(detail.value)}
+                        </Copy>
+                      ))}
+                    </View>
+                  )}
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Button
+                      label={openSaved === r.id ? 'Hide details' : 'Details'}
+                      kind="quiet"
+                      small
+                      onPress={() =>
+                        setOpenSaved(openSaved === r.id ? null : r.id)
+                      }
+                    />
+                    {r.status === 'applied' && (
+                      <Button
+                        label="Undo"
+                        kind="quiet"
+                        small
+                        disabled={working}
+                        onPress={() =>
+                          void action(async () => {
+                            await connectionRequest(`reviews/${r.id}/undo`, {});
+                            await refresh();
+                            await load();
+                            setMessage(`Undone: ${r.title}.`);
+                          })
+                        }
+                      />
+                    )}
+                  </View>
+                </View>
+              ))}
+              {!showAllSaved && allSavedDirectly.length > 10 && (
+                <Button
+                  label={`Show all ${allSavedDirectly.length}`}
+                  kind="quiet"
+                  small
+                  onPress={() => setShowAllSaved(true)}
+                />
+              )}
             </Panel>
             <Panel>
               <SectionTitle title="Authorized clients" />
@@ -287,9 +401,10 @@ export function ConnectionsScreen() {
                   <Copy weight="medium">{c.clientName}</Copy>
                   <Copy muted size={13}>
                     {c.scopes.includes('records:write')
-                      ? 'Can read permitted records and request changes'
+                      ? 'Can read permitted records and add or correct records'
                       : 'Can read permitted records'}{' '}
-                    · Until {new Date(c.expiresAt).toLocaleDateString()}
+                    · Ends {new Date(c.expiresAt).toLocaleDateString()} if
+                    unused
                   </Copy>
                   <Copy muted size={12}>
                     {c.scopes
@@ -409,19 +524,7 @@ export function ConnectionsScreen() {
               <Copy muted size={12}>
                 {detail.label}
               </Copy>
-              <Copy>
-                {/^\d{4}-\d{2}-\d{2}T/.test(detail.value) &&
-                !Number.isNaN(Date.parse(detail.value))
-                  ? new Date(detail.value).toLocaleString(undefined, {
-                      year: 'numeric',
-                      month: 'short',
-                      day: 'numeric',
-                      hour: 'numeric',
-                      minute: '2-digit',
-                      timeZoneName: 'short',
-                    })
-                  : detail.value}
-              </Copy>
+              <Copy>{detailValue(detail.value)}</Copy>
             </View>
           ))}
           <Button
@@ -443,4 +546,18 @@ export function ConnectionsScreen() {
       )}
     </>
   );
+}
+
+/** Shows ISO timestamps in the reader's time zone and other values as given. */
+function detailValue(value: string) {
+  return /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value))
+    ? new Date(value).toLocaleString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      })
+    : value;
 }

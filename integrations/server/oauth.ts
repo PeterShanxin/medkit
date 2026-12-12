@@ -47,6 +47,8 @@ const grantSchema = z.object({
   scopes: z.array(connectionScopeSchema),
   expiresAt: z.number(),
   revoked: z.boolean(),
+  // Grants consented before direct saving existed keep the review-only behaviour they agreed to.
+  directWrite: z.boolean().default(false),
 });
 const tokenSchema = z.object({
   grantId: z.string(),
@@ -57,6 +59,8 @@ const tokenSchema = z.object({
   scopes: z.array(connectionScopeSchema),
 });
 export type RemoteGrant = z.infer<typeof grantSchema>;
+/** A connection stays on while its client keeps refreshing tokens, and ends after this long unused. */
+export const connectionIdleMs = 90 * 24 * 60 * 60_000;
 export class OAuth implements OAuthServerProvider {
   readonly clientsStore;
   readonly resource: URL;
@@ -231,8 +235,9 @@ export class OAuth implements OAuthServerProvider {
         clientId: client.client_id,
         clientName: client.client_name ?? client.client_id,
         scopes: value.scopes,
-        expiresAt: this.now() + 30 * 24 * 60 * 60_000,
+        expiresAt: this.now() + connectionIdleMs,
         revoked: false,
+        directWrite: value.scopes.includes('records:write'),
       };
       await this.db.put('oauth-grants', grant.id, grant);
       await this.db.delete('oauth-codes', hash(code));
@@ -309,7 +314,10 @@ export class OAuth implements OAuthServerProvider {
         await this.revoke(previous.grantId);
         return null;
       }
-      const grant = await this.grant(previous.grantId);
+      const current = await this.grant(previous.grantId);
+      // Each refresh restarts the idle window, so a connection in regular use never lapses.
+      const grant = { ...current, expiresAt: this.now() + connectionIdleMs };
+      await this.db.put('oauth-grants', grant.id, grant);
       const requested = scopes?.length ? scopes : previous.scopes;
       if (
         requested.some((s) => !previous.scopes.includes(s as ConnectionScope))
