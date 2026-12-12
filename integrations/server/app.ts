@@ -147,6 +147,7 @@ export function createServerApp(options: ServerOptions) {
       connected: true,
       githubLogin: !!github,
       mcpUrl: oauth.resource.href,
+      ...(oauth.claudeClientId && { claudeClientId: oauth.claudeClientId }),
     }),
   );
   app.post(

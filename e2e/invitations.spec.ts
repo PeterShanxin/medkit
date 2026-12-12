@@ -80,7 +80,7 @@ test('host invites isolated users from the app and revokes access without sharin
     await signIn(page, '111');
     await page
       .getByRole('link', {
-        name: 'Use MedKit with ChatGPT & other apps →',
+        name: 'Use MedKit with ChatGPT, Claude & other apps →',
         exact: true,
       })
       .click();

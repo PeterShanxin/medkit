@@ -119,7 +119,7 @@ export function ConnectionsScreen() {
       <PageHeading title="Connections" />
       <View style={{ maxWidth: 800, gap: 24 }}>
         <Link href="/integrations">
-          <Copy>Use MedKit with ChatGPT & other apps →</Copy>
+          <Copy>Use MedKit with ChatGPT, Claude & other apps →</Copy>
         </Link>
         {error && <Notice danger>{error}</Notice>}
         {signin === 'failed' && (

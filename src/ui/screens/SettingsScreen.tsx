@@ -147,7 +147,7 @@ export function SettingsScreen() {
             <Copy>Manage connections →</Copy>
           </Link>
           <Link href="/integrations" style={{ marginTop: 16 }}>
-            <Copy>Use MedKit with ChatGPT →</Copy>
+            <Copy>Use MedKit with an AI assistant →</Copy>
           </Link>
           <Copy muted size={13} style={{ marginTop: 12 }}>
             Sharing an export gives its recipient a copy. Deleting your records

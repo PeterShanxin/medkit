@@ -22,7 +22,13 @@ const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
 });
-async function setup() {
+async function setup(
+  extraClients: {
+    client_id: string;
+    client_name: string;
+    redirect_uris: string[];
+  }[] = [],
+) {
   const db = openDatabase(':memory:');
   cleanup.push(() => db.close());
   let app: Express;
@@ -43,6 +49,7 @@ async function setup() {
         client_name: 'Synthetic AI client',
         redirect_uris: ['http://127.0.0.1/callback'],
       },
+      ...extraClients,
     ],
   });
   app = services.app;
@@ -374,6 +381,37 @@ describe('OAuth and HTTP MCP', () => {
       (await fetch(s.base + '/authorize?' + q, { redirect: 'manual' })).status,
     ).toBe(400);
   });
+  it("shows the Claude client ID only when Claude's hosted callback is registered", async () => {
+    const plain = await setup();
+    const without = await (
+      await fetch(plain.base + '/api/capabilities')
+    ).json();
+    expect(without).not.toHaveProperty('claudeClientId');
+    const s = await setup([
+      {
+        client_id: 'claude',
+        client_name: 'Claude',
+        redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+      },
+    ]);
+    const capabilities = await (
+      await fetch(s.base + '/api/capabilities')
+    ).json();
+    expect(capabilities.claudeClientId).toBe('claude');
+    const q = new URLSearchParams({
+      response_type: 'code',
+      client_id: 'claude',
+      redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+      code_challenge: 'x'.repeat(43),
+      code_challenge_method: 'S256',
+      scope: connectionScopes.join(' '),
+      resource: s.base + '/mcp',
+    });
+    const res = await fetch(s.base + '/authorize?' + q, { redirect: 'manual' });
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toContain('/connect/consent?request=');
+  });
+
   it('binds authorization codes to PKCE, callback and resource, and prevents code replay', async () => {
     const s = await setup();
     const c = await s.authorization();

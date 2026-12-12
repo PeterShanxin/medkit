@@ -103,7 +103,17 @@ Consent forms bind approval to the displayed session or signed-out key flow. If 
 
 ### Find the connection guide in MedKit
 
-Open **Settings → Use MedKit with ChatGPT**, or the app guide link in **Connections**. `/integrations` explains sign-in, plugin connection, per-message selection, examples, review links and revocation. It opens the ChatGPT plugin directory; it does not claim to install or publicly list MedKit. An invitation to this MedKit deployment is separate from plugin availability in the user's ChatGPT account/workspace. Hosts must arrange that availability and exact OAuth client callbacks. The expandable connection details also show the current server's MCP endpoint without exposing any credentials.
+Open **Settings → Use MedKit with an AI assistant**, or the app guide link in **Connections**. `/integrations` explains sign-in, ChatGPT plugin connection, Claude custom connector setup, per-message selection, examples (including a package photo), review links and revocation. On the Web, **Add medicine** links to this guide. The assistant reads a photo itself; MedKit stores only the fields the owner confirms. It opens the ChatGPT plugin directory; it does not claim to install or publicly list MedKit. An invitation to this MedKit deployment is separate from plugin availability in the user's ChatGPT account/workspace. Hosts must arrange that availability and exact OAuth client callbacks. The expandable connection details also show the current server's MCP endpoint without exposing any credentials.
+
+### Connect Claude
+
+Claude's hosted apps (claude.ai, desktop and mobile) can add MedKit as a custom connector with a pre-registered public client. [Claude's authentication requirements](https://claude.com/docs/connectors/building/authentication) were checked on 2026-12-12: the hosted apps use the fixed callback `https://claude.ai/api/mcp/auth_callback`, always send PKCE S256, and accept a user-entered client ID with an empty secret as a public client. MedKit does not advertise dynamic registration or a Client ID Metadata Document, so the default Claude options do not apply.
+
+1. Add a client to the OAuth client configuration, for example `{ "client_id": "claude", "client_name": "Claude", "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"] }`, and redeploy. `/api/capabilities` then exposes this public client ID so the guide can show it; it is not a secret.
+2. On claude.ai, open **Customize → Connectors → Add custom connector**. Enter the `/mcp` URL. For the OAuth client, choose your own client, enter the client ID, and leave the secret empty.
+3. Choose **Connect**, sign in to MedKit, and review the permissions.
+
+Claude Code uses loopback callbacks on changing ports. MedKit matches callbacks exactly, so Claude Code is not supported by this configuration. A synthetic SDK test does not prove live Claude compatibility; test the full flow below before using real records.
 
 ### Authorize an AI client
 
