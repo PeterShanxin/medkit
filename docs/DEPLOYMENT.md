@@ -57,11 +57,11 @@ Revoking an invited member blocks sign-in, removes their browser sessions, revok
 
 A MedKit invitation does not install a ChatGPT plugin or give another ChatGPT account access to the host's private plugin. Arrange client/workspace access separately and register each actual callback. Public directory publication requires its own review and publishing workflow; no public listing or universal installation link is provided by this repository.
 
-## Connect ChatGPT or another MCP client
+## Connect ChatGPT, Claude or another MCP client
 
 The endpoint is `https://YOUR-WORKER.workers.dev/mcp`. Follow the [integration guide](INTEGRATIONS.md#authorize-an-ai-client) for permissions and client limitations. The server supports pre-registered public clients with PKCE S256. It does not implement dynamic registration or client-secret authentication.
 
-Obtain the exact callback from the intended client's connection setup. Set `MEDKIT_OAUTH_CLIENTS_JSON` in the private production config to a JSON-encoded array of `{ "client_id", "client_name", "redirect_uris" }`, then redeploy. Do not assume a universal ChatGPT callback. Registering a client alone does not grant access to any account; the owner must approve OAuth consent.
+Obtain the exact callback from the intended client's connection setup. Claude's hosted apps use `https://claude.ai/api/mcp/auth_callback`; see [Connect Claude](INTEGRATIONS.md#connect-claude). Set `MEDKIT_OAUTH_CLIENTS_JSON` in the private production config to a JSON-encoded array of `{ "client_id", "client_name", "redirect_uris" }`, then redeploy. Do not assume a universal ChatGPT callback. Registering a client alone does not grant access to any account; the owner must approve OAuth consent.
 
 Before real records, verify with synthetic data: authorize read and write scopes, ask for a medicine or dose entry, open the returned review link, confirm the fields in MedKit, read back the saved record, and revoke the connection. Suggestions never count as consumption. An MCP token cannot approve its own change. ChatGPT account eligibility, Android behavior, and live client compatibility require separate testing.
 

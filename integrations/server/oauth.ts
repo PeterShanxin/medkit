@@ -21,6 +21,8 @@ import {
 } from '../../src/application/connected/contracts';
 import { Database, hash, secret, RequestError } from './database';
 
+/** Callback that Claude's hosted apps (web, desktop, mobile) use for custom connectors. */
+export const claudeCallback = 'https://claude.ai/api/mcp/auth_callback';
 export const configuredClientSchema = z
   .object({
     client_id: z.string().min(1).max(200),
@@ -58,6 +60,8 @@ export type RemoteGrant = z.infer<typeof grantSchema>;
 export class OAuth implements OAuthServerProvider {
   readonly clientsStore;
   readonly resource: URL;
+  /** Public client ID registered for Claude's callback, shown in setup guidance. */
+  readonly claudeClientId: string | undefined;
   constructor(
     private db: Database,
     readonly base: URL,
@@ -95,6 +99,9 @@ export class OAuth implements OAuthServerProvider {
       });
     }
     this.clientsStore = { getClient: (id: string) => configured.get(id) };
+    this.claudeClientId = [...configured.values()].find((client) =>
+      client.redirect_uris.includes(claudeCallback),
+    )?.client_id;
   }
   private checkResource(resource?: URL) {
     if (resource?.href !== this.resource.href)

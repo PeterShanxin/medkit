@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Link } from 'expo-router';
+import { Platform, View } from 'react-native';
 import { Plus, Trash2 } from 'lucide-react-native';
 import {
   type Batch,
@@ -116,6 +117,18 @@ export function MedicineForm({
         await run(commands, edit);
       }}
     >
+      {!medicine && Platform.OS === 'web' && (
+        <View style={{ gap: 6 }}>
+          <Copy muted size={13}>
+            Prefer not to type? Send a photo of the package to ChatGPT or Claude
+            connected to MedKit. The assistant prepares the entry for your
+            connected cabinet, and you check it in MedKit before it is saved.
+          </Copy>
+          <Link href="/integrations" onPress={onClose}>
+            <Copy size={13}>Set up an AI assistant →</Copy>
+          </Link>
+        </View>
+      )}
       <Field
         label="Medicine name"
         value={name}
