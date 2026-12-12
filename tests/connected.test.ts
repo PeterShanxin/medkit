@@ -1,4 +1,5 @@
 import { openDatabase } from '../integrations/server/sqlite';
+import { z } from 'zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -612,6 +613,33 @@ describe('OAuth and HTTP MCP', () => {
       async () => await s.oauth.access(second.access_token),
     ).rejects.toThrow();
   });
+  it('keeps a connection in use alive and ends it after 90 days without a refresh', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const day = 24 * 60 * 60_000;
+      const s = await setup();
+      let current = await s.tokens(['cabinet:read']);
+      const refresh = async () =>
+        await s.exchange({
+          grant_type: 'refresh_token',
+          refresh_token: current.refresh_token,
+        });
+      // Two refreshes 80 days apart outlive any fixed 90-day lifetime.
+      for (let i = 0; i < 2; i++) {
+        vi.advanceTimersByTime(80 * day);
+        const r = await refresh();
+        expect(r.status).toBe(200);
+        current = await r.json();
+      }
+      const [connection] = await s.oauth.list(s.a.subject);
+      expect(Date.parse(connection!.expiresAt) - Date.now()).toBe(90 * day);
+      vi.advanceTimersByTime(90 * day + 1);
+      expect((await refresh()).status).toBe(400);
+      expect(await s.oauth.list(s.a.subject)).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('rejects stale, expired and revoked proposals, and deletes records while revoking clients', async () => {
     const s = await setup();
     const token = await s.tokens();
@@ -730,4 +758,198 @@ it('does not expose proposal details through a refresh token with reduced read p
       })
     ).isError,
   ).toBe(true);
+});
+
+describe('direct saves confirmed in the assistant chat', () => {
+  type Saved = {
+    review: { id: string; status: string; source: string };
+    recorded: boolean;
+  };
+  it('saves over HTTP MCP once, attributes it, and lets only the owner undo it', async () => {
+    const s = await setup();
+    const tokens = await s.tokens();
+    const client = await s.client(tokens.access_token);
+    const cookie = await s.login();
+    const input = s.input();
+    const first = await client.callTool({
+      name: 'save_record_change',
+      arguments: input,
+    });
+    expect(first.isError).not.toBe(true);
+    const saved = first.structuredContent as Saved;
+    expect(saved.recorded).toBe(true);
+    expect(saved.review).toMatchObject({ status: 'applied', source: 'direct' });
+    const retry = await client.callTool({
+      name: 'save_record_change',
+      arguments: input,
+    });
+    expect((retry.structuredContent as Saved).review.id).toBe(saved.review.id);
+    let records = (await s.db.records(s.a.subject)).state;
+    expect(records.doses).toHaveLength(1);
+    expect(records.batches[0]!.quantity).toBe(9);
+    const listed = (await (
+      await s.request('/api/reviews', undefined, { cookie })
+    ).json()) as { id: string; clientName: string; source: string }[];
+    expect(listed.find((r) => r.id === saved.review.id)).toMatchObject({
+      clientName: 'Synthetic AI client',
+      source: 'direct',
+    });
+    const undo = `/api/reviews/${saved.review.id}/undo`;
+    expect(
+      (await s.request(undo, {}, { token: tokens.access_token })).status,
+    ).toBe(401);
+    expect(
+      (
+        await s.request(
+          '/api/settings/ai-writes',
+          { directSave: false },
+          { token: tokens.access_token },
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (await s.request(undo, {}, { cookie: await s.login(s.b.key) })).status,
+    ).toBe(404);
+    expect((await s.request(undo, {}, { cookie })).status).toBe(200);
+    expect((await s.request(undo, {}, { cookie })).status).toBe(200);
+    records = (await s.db.records(s.a.subject)).state;
+    expect(records.doses[0]!.voidedAt).not.toBeNull();
+    expect(records.doses[0]!.stockReturned).toBe(true);
+    expect(records.batches[0]!.quantity).toBe(10);
+    const status = await client.callTool({
+      name: 'get_record_change_status',
+      arguments: { id: saved.review.id },
+    });
+    expect(status.structuredContent as Saved).toMatchObject({
+      recorded: false,
+      review: { status: 'undone' },
+    });
+  });
+  it('falls back to review for the owner setting, review-only kinds and older grants', async () => {
+    const s = await setup();
+    const tokens = await s.tokens();
+    const client = await s.client(tokens.access_token);
+    const cookie = await s.login();
+    const save = async (input: ProposalInput) =>
+      (await client.callTool({ name: 'save_record_change', arguments: input }))
+        .structuredContent as Saved;
+    expect(
+      (
+        await save({
+          requestId: randomUUID(),
+          userStatement: 'I have a mild cough.',
+          change: {
+            kind: 'start_episode',
+            episode: { title: 'Cough', onsetAt: now, notes: '' },
+            symptoms: [],
+          },
+        })
+      ).review.status,
+    ).toBe('pending');
+    const off = await s.request(
+      '/api/settings/ai-writes',
+      { directSave: false },
+      { cookie },
+    );
+    expect(await off.json()).toEqual({ directSave: false });
+    expect((await save(s.input())).recorded).toBe(false);
+    expect(
+      await (
+        await s.request('/api/settings/ai-writes', undefined, { cookie })
+      ).json(),
+    ).toEqual({ directSave: false });
+    await s.request(
+      '/api/settings/ai-writes',
+      { directSave: true },
+      { cookie },
+    );
+    expect((await save(s.input())).recorded).toBe(true);
+    // A grant stored before direct saving existed has no directWrite flag.
+    const grants = await s.db.list(
+      'oauth-grants',
+      z.object({ id: z.string() }).passthrough(),
+    );
+    for (const { directWrite: _, ...g } of grants as {
+      id: string;
+      directWrite?: boolean;
+    }[])
+      await s.db.put('oauth-grants', g.id, g);
+    expect((await save(s.input())).review.status).toBe('pending');
+    expect((await s.db.records(s.a.subject)).state.doses).toHaveLength(1);
+  });
+  it('undoes added medicines and batches without deleting history, and refuses a stale stock restore', async () => {
+    const s = await setup();
+    const grant = { id: randomUUID(), clientName: 'Test', directWrite: true };
+    const save = (change: ProposalInput['change']) =>
+      s.records.save(s.a.subject, grant, {
+        requestId: randomUUID(),
+        userStatement: 'Confirmed in the chat',
+        change,
+      });
+    const batch = {
+      quantity: 4,
+      expiresOn: null,
+      acquiredOn: null,
+      location: 'Shelf',
+      lowStockAt: 1,
+    };
+    const medicine = await save({
+      kind: 'add_medicine',
+      medicine: medicineInput,
+      batch,
+    });
+    const extra = await save({
+      kind: 'add_batch',
+      batch: { ...batch, medicineId: s.f.medicineId },
+    });
+    await s.records.undo(s.a.subject, medicine.id);
+    await s.records.undo(s.a.subject, extra.id);
+    let state = (await s.db.records(s.a.subject)).state;
+    expect(state.medicines).toHaveLength(2);
+    expect(state.medicines[1]!.archived).toBe(true);
+    expect(state.batches.slice(1).every((b) => b.discarded)).toBe(true);
+    const adjusted = await save({
+      kind: 'adjust_stock',
+      batchId: s.f.batchId,
+      quantity: 6,
+      reason: 'Counted stock',
+    });
+    await save({ kind: 'record_dose', dose: s.f.dose().data });
+    await expect(s.records.undo(s.a.subject, adjusted.id)).rejects.toThrow(
+      /Records changed/,
+    );
+    state = (await s.db.records(s.a.subject)).state;
+    expect(state.batches[0]!.quantity).toBe(5);
+  });
+  it('undoes a dose after its batch was undone, without returning stock to the discarded batch', async () => {
+    const s = await setup();
+    const grant = { id: randomUUID(), clientName: 'Test', directWrite: true };
+    const save = (change: ProposalInput['change']) =>
+      s.records.save(s.a.subject, grant, {
+        requestId: randomUUID(),
+        userStatement: 'Confirmed in the chat',
+        change,
+      });
+    const added = await save({
+      kind: 'add_batch',
+      batch: {
+        medicineId: s.f.medicineId,
+        quantity: 4,
+        expiresOn: null,
+        acquiredOn: null,
+        location: 'Shelf',
+        lowStockAt: 1,
+      },
+    });
+    const batchId = (await s.db.records(s.a.subject)).state.batches[1]!.id;
+    const dose = await save({
+      kind: 'record_dose',
+      dose: { ...s.f.dose().data, batchId },
+    });
+    await s.records.undo(s.a.subject, added.id);
+    await s.records.undo(s.a.subject, dose.id);
+    const state = (await s.db.records(s.a.subject)).state;
+    expect(state.doses[0]!.voidedAt).not.toBeNull();
+    expect(state.batches[1]).toMatchObject({ discarded: true, quantity: 3 });
+  });
 });
