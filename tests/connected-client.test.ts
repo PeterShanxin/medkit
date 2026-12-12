@@ -47,6 +47,9 @@ it('asks for a new sign-in only when the server rejects the session', async () =
   vi.stubGlobal('fetch', fetcher);
   expect((await s.client.load()).medicines).toHaveLength(1);
   expect(s.client.signInRequired).toBe(true);
+  expect(s.client.syncError).toBe(
+    'Your session has expired. Showing the last downloaded records. Changes require a connection.',
+  );
   fetcher.mockRejectedValue(new TypeError('Offline'));
   await s.client.load();
   expect(s.client.signInRequired).toBe(false);
