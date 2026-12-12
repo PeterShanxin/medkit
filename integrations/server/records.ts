@@ -4,9 +4,13 @@ import { applyRecordMutation } from '../../src/application/service';
 import {
   changeCommands,
   describeChange,
+  undoCommands,
 } from '../../src/application/connected/changes';
 import {
+  aiWriteSettingsSchema,
+  directSaveKinds,
   proposalInputSchema,
+  type AiWriteSettings,
   reviewSchema,
   type ProposalInput,
   type Review,
@@ -35,7 +39,11 @@ const savedProposal = reviewSchema.extend({
   commands: z.array(commandSchema),
   requestHash: z.string(),
   requestKey: z.string(),
+  undo: z.array(commandSchema).optional(),
+  // Set when undo is only correct while no later change touched the records.
+  undoVersion: z.number().int().optional(),
 });
+const defaultAiWrites: AiWriteSettings = { directSave: true };
 const operationSchema = z.object({ hash: z.string() });
 export class Records {
   constructor(
@@ -106,7 +114,7 @@ export class Records {
     return await this.db.atomic(async () => {
       const current = await this.assertVersion(subject, version);
       await this.db.save(subject, emptyState(subject), current.version + 1);
-      for (const namespace of ['proposals', 'operations', 'audit'])
+      for (const namespace of ['proposals', 'operations', 'audit', 'settings'])
         await this.db.delete(`${namespace}:${subject}`);
       // The caller revokes all external grants in this same transaction.
       return await this.db.records(subject);
@@ -166,6 +174,126 @@ export class Records {
       await this.db.put(namespace, proposal.id, proposal);
       await this.db.audit(subject, 'change.prepare', grantId, 'pending');
       return reviewSchema.parse(proposal);
+    });
+  }
+  async aiWrites(subject: string): Promise<AiWriteSettings> {
+    return (
+      (await this.db.get(
+        `settings:${subject}`,
+        'ai-writes',
+        aiWriteSettingsSchema,
+      )) ?? defaultAiWrites
+    );
+  }
+  async setAiWrites(subject: string, raw: unknown) {
+    const settings = aiWriteSettingsSchema.parse(raw);
+    await this.db.atomic(async () => {
+      await this.db.put(`settings:${subject}`, 'ai-writes', settings);
+      await this.db.audit(
+        subject,
+        'settings.ai-writes',
+        'owner',
+        settings.directSave ? 'direct' : 'review',
+      );
+    });
+    return settings;
+  }
+  // Saves immediately when the grant was consented with direct saving, the owner allows it,
+  // and the change has an undo. Otherwise this is exactly propose().
+  async save(
+    subject: string,
+    grant: { id: string; clientName: string; directWrite: boolean },
+    raw: ProposalInput,
+  ): Promise<Review> {
+    const input = proposalInputSchema.parse(raw);
+    return await this.db.atomic(async () => {
+      const direct =
+        grant.directWrite &&
+        (directSaveKinds as readonly string[]).includes(input.change.kind) &&
+        (await this.aiWrites(subject)).directSave;
+      if (!direct)
+        return await this.propose(subject, grant.id, grant.clientName, input);
+      const namespace = `proposals:${subject}`;
+      const requestKey = `${grant.id}:${input.requestId}`;
+      const requestHash = hash(JSON.stringify(input));
+      const previous = (await this.db.list(namespace, savedProposal)).find(
+        (p) => p.requestKey === requestKey,
+      );
+      if (previous) {
+        if (previous.requestHash !== requestHash)
+          throw new RequestError(
+            409,
+            'Use a new request ID for a different change.',
+          );
+        return await this.visible(subject, previous);
+      }
+      const current = await this.db.records(subject);
+      const commands = changeCommands(input.change, randomUUID);
+      const mutation: Mutation = { operationId: randomUUID(), commands };
+      const undo = undoCommands(input.change, commands, current.state);
+      if (!undo)
+        return await this.propose(subject, grant.id, grant.clientName, input);
+      const state = applyRecordMutation(current.state, mutation, this.clock());
+      await this.db.save(subject, state, current.version + 1);
+      const saved = savedProposal.parse({
+        id: randomUUID(),
+        ...describeChange(input.change, current.state),
+        userStatement: input.userStatement,
+        status: 'applied',
+        source: 'direct',
+        createdAt: this.clock(),
+        expiresAt: this.clock(),
+        clientName: grant.clientName,
+        grantId: grant.id,
+        ...mutation,
+        version: current.version,
+        requestHash,
+        requestKey,
+        undo: undo.commands,
+        ...(undo.needsUnchangedRecords && { undoVersion: current.version + 1 }),
+      });
+      await this.db.put(namespace, saved.id, saved);
+      await this.db.audit(subject, 'change.save', grant.id, 'applied');
+      return reviewSchema.parse(saved);
+    });
+  }
+  async undo(subject: string, id: string): Promise<Review> {
+    return await this.db.atomic(async () => {
+      const namespace = `proposals:${subject}`;
+      const p = await this.db.get(namespace, id, savedProposal);
+      if (!p) throw new RequestError(404, 'This change is unavailable.');
+      if (p.status === 'undone') return reviewSchema.parse(p);
+      if (p.source !== 'direct' || p.status !== 'applied' || !p.undo)
+        throw new RequestError(
+          409,
+          'Only a saved assistant change can be undone.',
+        );
+      const current = await this.db.records(subject);
+      if (p.undoVersion !== undefined && current.version !== p.undoVersion)
+        throw new RequestError(
+          409,
+          'Records changed after this stock adjustment. Adjust the stock in MedKit instead.',
+        );
+      // A dose's stock can only go back to a batch that still exists; otherwise just void it.
+      const commands = p.undo.map((command) => {
+        if (command.type !== 'dose.void' || !command.returnStock)
+          return command;
+        const dose = current.state.doses.find((d) => d.id === command.id);
+        const batch = current.state.batches.find((b) => b.id === dose?.batchId);
+        return batch && !batch.discarded
+          ? command
+          : { ...command, returnStock: false };
+      });
+      const state = applyRecordMutation(
+        current.state,
+        { operationId: randomUUID(), commands },
+        this.clock(),
+      );
+      await this.db.save(subject, state, current.version + 1);
+      p.status = 'undone';
+      await this.db.put(namespace, id, p);
+      await this.db.audit(subject, 'change.undo', p.grantId, 'undone');
+      return reviewSchema.parse(p);
     });
   }
   private async visible(
