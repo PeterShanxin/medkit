@@ -218,3 +218,58 @@ export function describeChange(change: Change, state: State) {
     }
   }
 }
+
+// Compensating commands for a directly saved change. The original record stays in history;
+// undo archives, discards or voids it instead of rewriting the past.
+export function undoCommands(
+  change: Change,
+  commands: Command[],
+  before: State,
+): { commands: Command[]; needsUnchangedRecords: boolean } | null {
+  const reason = 'Undone in MedKit after an assistant saved it.';
+  switch (change.kind) {
+    case 'add_medicine':
+      return {
+        commands: [
+          { type: 'batch.discard', id: commands[1]!.id },
+          { type: 'medicine.archive', id: commands[0]!.id, archived: true },
+        ],
+        needsUnchangedRecords: false,
+      };
+    case 'add_batch':
+      return {
+        commands: [{ type: 'batch.discard', id: commands[0]!.id }],
+        needsUnchangedRecords: false,
+      };
+    case 'record_dose':
+      return {
+        commands: [
+          {
+            type: 'dose.void',
+            id: commands[0]!.id,
+            reason,
+            returnStock: change.dose.deductStock,
+          },
+        ],
+        needsUnchangedRecords: false,
+      };
+    case 'adjust_stock': {
+      const previous = before.batches.find((b) => b.id === change.batchId);
+      if (!previous) return null;
+      // Restoring an absolute quantity is only correct if nothing else moved the stock since.
+      return {
+        commands: [
+          {
+            type: 'batch.adjust',
+            id: change.batchId,
+            quantity: previous.quantity,
+            reason,
+          },
+        ],
+        needsUnchangedRecords: true,
+      };
+    }
+    default:
+      return null;
+  }
+}

@@ -47,6 +47,8 @@ const grantSchema = z.object({
   scopes: z.array(connectionScopeSchema),
   expiresAt: z.number(),
   revoked: z.boolean(),
+  // Grants consented before direct saving existed keep the review-only behaviour they agreed to.
+  directWrite: z.boolean().default(false),
 });
 const tokenSchema = z.object({
   grantId: z.string(),
@@ -233,6 +235,7 @@ export class OAuth implements OAuthServerProvider {
         scopes: value.scopes,
         expiresAt: this.now() + 30 * 24 * 60 * 60_000,
         revoked: false,
+        directWrite: value.scopes.includes('records:write'),
       };
       await this.db.put('oauth-grants', grant.id, grant);
       await this.db.delete('oauth-codes', hash(code));

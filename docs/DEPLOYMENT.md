@@ -63,7 +63,7 @@ The endpoint is `https://YOUR-WORKER.workers.dev/mcp`. Follow the [integration g
 
 Obtain the exact callback from the intended client's connection setup. Claude's hosted apps use `https://claude.ai/api/mcp/auth_callback`; see [Connect Claude](INTEGRATIONS.md#connect-claude). Set `MEDKIT_OAUTH_CLIENTS_JSON` in the private production config to a JSON-encoded array of `{ "client_id", "client_name", "redirect_uris" }`, then redeploy. Do not assume a universal ChatGPT callback. Registering a client alone does not grant access to any account; the owner must approve OAuth consent.
 
-Before real records, verify with synthetic data: authorize read and write scopes, ask for a medicine or dose entry, open the returned review link, confirm the fields in MedKit, read back the saved record, and revoke the connection. Suggestions never count as consumption. An MCP token cannot approve its own change. ChatGPT account eligibility, Android behavior, and live client compatibility require separate testing.
+Before real records, verify with synthetic data: authorize read and write scopes, ask for a medicine or dose entry, confirm the summary in the chat, check the entry under **Connections → Saved by assistants**, undo it, read back the records, and revoke the connection. Also switch direct saving off once and check that a request then waits for review. Suggestions never count as consumption. An MCP token cannot approve a review, undo a change or change the direct-saving setting. ChatGPT account eligibility, Android behavior, and live client compatibility require separate testing.
 
 ## Cost and operating limits
 

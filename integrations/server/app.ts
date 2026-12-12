@@ -383,6 +383,22 @@ export function createServerApp(options: ServerOptions) {
       );
     }),
   );
+  app.post(
+    '/api/reviews/:id/undo',
+    sameOrigin,
+    ownerJson((subject, req) =>
+      records.undo(subject, idSchema.parse(req.params.id)),
+    ),
+  );
+  app.get(
+    '/api/settings/ai-writes',
+    ownerJson((subject) => records.aiWrites(subject)),
+  );
+  app.post(
+    '/api/settings/ai-writes',
+    sameOrigin,
+    ownerJson((subject, req) => records.setAiWrites(subject, req.body)),
+  );
   app.get('/connect/consent', async (req, res) => {
     let signedIn = false;
     let subject: string | undefined;
@@ -514,6 +530,10 @@ export function createServerApp(options: ServerOptions) {
         prepare: (input: Parameters<Records['propose']>[3]) =>
           authorized([...connectionScopes], 'change.prepare', (grant) =>
             records.propose(grant.subject, grant.id, grant.clientName, input),
+          ),
+        save: (input: Parameters<Records['save']>[2]) =>
+          authorized([...connectionScopes], 'change.save', (grant) =>
+            records.save(grant.subject, grant, input),
           ),
         status: (id: string) =>
           authorized([...connectionScopes], 'change.status', (grant) =>

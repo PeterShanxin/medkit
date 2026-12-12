@@ -78,13 +78,34 @@ export const proposalInputSchema = z
   })
   .strict();
 export type Change = z.infer<typeof changeSchema>;
+// Kinds an assistant may save without a MedKit review, because each has a recorded undo.
+// Symptoms, recoveries and dose corrections still go through owner review.
+export const directSaveKinds = [
+  'add_medicine',
+  'add_batch',
+  'record_dose',
+  'adjust_stock',
+] as const satisfies readonly Change['kind'][];
+export const aiWriteSettingsSchema = z
+  .object({ directSave: z.boolean() })
+  .strict();
+export type AiWriteSettings = z.infer<typeof aiWriteSettingsSchema>;
 export type ProposalInput = z.infer<typeof proposalInputSchema>;
 export const reviewSchema = z.object({
   id: idSchema,
   title: z.string(),
   details: z.array(z.object({ label: z.string(), value: z.string() })),
   userStatement: z.string(),
-  status: z.enum(['pending', 'applied', 'rejected', 'expired', 'stale']),
+  status: z.enum([
+    'pending',
+    'applied',
+    'rejected',
+    'expired',
+    'stale',
+    'undone',
+  ]),
+  // direct: saved after the user confirmed in the assistant's chat, with an owner undo.
+  source: z.enum(['review', 'direct']).default('review'),
   createdAt: timestampSchema,
   expiresAt: timestampSchema,
   clientName: z.string(),
