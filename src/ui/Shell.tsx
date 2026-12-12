@@ -244,20 +244,27 @@ export function Shell({ children }: React.PropsWithChildren) {
             </View>
           )}
           {error && (
-            <View style={{ gap: 10, marginBottom: 20 }}>
-              <Notice>{error}</Notice>
-              {signInRequired ? (
-                <Button
-                  label="Sign in again"
-                  onPress={() => router.push('/connections?reconnect=1')}
-                />
-              ) : (
-                <Button
-                  label="Refresh records"
-                  kind="secondary"
-                  onPress={() => void refresh()}
-                />
-              )}
+            <View style={{ marginBottom: 20 }}>
+              <Notice
+                action={
+                  signInRequired ? (
+                    <Button
+                      label="Sign in again"
+                      small
+                      onPress={() => router.push('/connections?reconnect=1')}
+                    />
+                  ) : (
+                    <Button
+                      label="Refresh records"
+                      kind="secondary"
+                      small
+                      onPress={() => void refresh()}
+                    />
+                  )
+                }
+              >
+                {error}
+              </Notice>
             </View>
           )}
           {connected && (
