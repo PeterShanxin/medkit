@@ -46,6 +46,8 @@ export function ConnectionsScreen() {
     z.infer<typeof connectionSchema>[]
   >([]);
   const [selected, setSelected] = useState<Review | null>(null);
+  const [showAllSaved, setShowAllSaved] = useState(false);
+  const [openSaved, setOpenSaved] = useState<string | null>(null);
   const [aiWrites, setAiWrites] = useState<AiWriteSettings | null>(null);
   const [message, setMessage] = useState('');
   const [reconnecting, setReconnecting] = useState(false);
@@ -115,9 +117,10 @@ export function ConnectionsScreen() {
       setWorking(false);
     }
   }
-  const savedDirectly = reviews
-    .filter((r) => r.source === 'direct')
-    .slice(0, 10);
+  const allSavedDirectly = reviews.filter((r) => r.source === 'direct');
+  const savedDirectly = showAllSaved
+    ? allSavedDirectly
+    : allSavedDirectly.slice(0, 10);
   const pending = reviews
     .filter((r) => r.status === 'pending')
     .sort(
@@ -319,24 +322,54 @@ export function ConnectionsScreen() {
                     })}
                     {r.status === 'undone' ? ' · Undone' : ''}
                   </Copy>
-                  {r.status === 'applied' && (
+                  {openSaved === r.id && (
+                    <View style={{ gap: 8 }}>
+                      <Copy muted size={13}>
+                        {r.userStatement}
+                      </Copy>
+                      {r.details.map((detail, index) => (
+                        <Copy key={index} size={13}>
+                          {detail.label}: {detailValue(detail.value)}
+                        </Copy>
+                      ))}
+                    </View>
+                  )}
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
                     <Button
-                      label="Undo"
+                      label={openSaved === r.id ? 'Hide details' : 'Details'}
                       kind="quiet"
                       small
-                      disabled={working}
                       onPress={() =>
-                        void action(async () => {
-                          await connectionRequest(`reviews/${r.id}/undo`, {});
-                          await refresh();
-                          await load();
-                          setMessage(`Undone: ${r.title}.`);
-                        })
+                        setOpenSaved(openSaved === r.id ? null : r.id)
                       }
                     />
-                  )}
+                    {r.status === 'applied' && (
+                      <Button
+                        label="Undo"
+                        kind="quiet"
+                        small
+                        disabled={working}
+                        onPress={() =>
+                          void action(async () => {
+                            await connectionRequest(`reviews/${r.id}/undo`, {});
+                            await refresh();
+                            await load();
+                            setMessage(`Undone: ${r.title}.`);
+                          })
+                        }
+                      />
+                    )}
+                  </View>
                 </View>
               ))}
+              {!showAllSaved && allSavedDirectly.length > 10 && (
+                <Button
+                  label={`Show all ${allSavedDirectly.length}`}
+                  kind="quiet"
+                  small
+                  onPress={() => setShowAllSaved(true)}
+                />
+              )}
             </Panel>
             <Panel>
               <SectionTitle title="Authorized clients" />
@@ -477,19 +510,7 @@ export function ConnectionsScreen() {
               <Copy muted size={12}>
                 {detail.label}
               </Copy>
-              <Copy>
-                {/^\d{4}-\d{2}-\d{2}T/.test(detail.value) &&
-                !Number.isNaN(Date.parse(detail.value))
-                  ? new Date(detail.value).toLocaleString(undefined, {
-                      year: 'numeric',
-                      month: 'short',
-                      day: 'numeric',
-                      hour: 'numeric',
-                      minute: '2-digit',
-                      timeZoneName: 'short',
-                    })
-                  : detail.value}
-              </Copy>
+              <Copy>{detailValue(detail.value)}</Copy>
             </View>
           ))}
           <Button
@@ -511,4 +532,18 @@ export function ConnectionsScreen() {
       )}
     </>
   );
+}
+
+/** Shows ISO timestamps in the reader's time zone and other values as given. */
+function detailValue(value: string) {
+  return /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value))
+    ? new Date(value).toLocaleString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      })
+    : value;
 }

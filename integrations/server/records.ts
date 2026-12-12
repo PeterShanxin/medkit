@@ -274,9 +274,19 @@ export class Records {
           409,
           'Records changed after this stock adjustment. Adjust the stock in MedKit instead.',
         );
+      // A dose's stock can only go back to a batch that still exists; otherwise just void it.
+      const commands = p.undo.map((command) => {
+        if (command.type !== 'dose.void' || !command.returnStock)
+          return command;
+        const dose = current.state.doses.find((d) => d.id === command.id);
+        const batch = current.state.batches.find((b) => b.id === dose?.batchId);
+        return batch && !batch.discarded
+          ? command
+          : { ...command, returnStock: false };
+      });
       const state = applyRecordMutation(
         current.state,
-        { operationId: randomUUID(), commands: p.undo },
+        { operationId: randomUUID(), commands },
         this.clock(),
       );
       await this.db.save(subject, state, current.version + 1);

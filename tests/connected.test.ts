@@ -921,4 +921,35 @@ describe('direct saves confirmed in the assistant chat', () => {
     state = (await s.db.records(s.a.subject)).state;
     expect(state.batches[0]!.quantity).toBe(5);
   });
+  it('undoes a dose after its batch was undone, without returning stock to the discarded batch', async () => {
+    const s = await setup();
+    const grant = { id: randomUUID(), clientName: 'Test', directWrite: true };
+    const save = (change: ProposalInput['change']) =>
+      s.records.save(s.a.subject, grant, {
+        requestId: randomUUID(),
+        userStatement: 'Confirmed in the chat',
+        change,
+      });
+    const added = await save({
+      kind: 'add_batch',
+      batch: {
+        medicineId: s.f.medicineId,
+        quantity: 4,
+        expiresOn: null,
+        acquiredOn: null,
+        location: 'Shelf',
+        lowStockAt: 1,
+      },
+    });
+    const batchId = (await s.db.records(s.a.subject)).state.batches[1]!.id;
+    const dose = await save({
+      kind: 'record_dose',
+      dose: { ...s.f.dose().data, batchId },
+    });
+    await s.records.undo(s.a.subject, added.id);
+    await s.records.undo(s.a.subject, dose.id);
+    const state = (await s.db.records(s.a.subject)).state;
+    expect(state.doses[0]!.voidedAt).not.toBeNull();
+    expect(state.batches[1]).toMatchObject({ discarded: true, quantity: 3 });
+  });
 });
