@@ -35,6 +35,7 @@ interface StoreContext {
   exportRecords(): Promise<string>;
   erase(): Promise<void>;
   connected: boolean;
+  signInRequired: boolean;
   connect(key: string, upload: boolean): Promise<void>;
   disconnect(): Promise<void>;
 }
@@ -190,6 +191,8 @@ function SessionProvider({
         beginEdit,
         erase,
         connected: service instanceof ConnectedService,
+        signInRequired:
+          service instanceof ConnectedService && service.signInRequired,
         connect: async (key, upload) => {
           if (!service || mode !== 'personal')
             throw new Error('Return to your own records before connecting.');
