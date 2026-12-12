@@ -613,6 +613,33 @@ describe('OAuth and HTTP MCP', () => {
       async () => await s.oauth.access(second.access_token),
     ).rejects.toThrow();
   });
+  it('keeps a connection in use alive and ends it after 90 days without a refresh', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const day = 24 * 60 * 60_000;
+      const s = await setup();
+      let current = await s.tokens(['cabinet:read']);
+      const refresh = async () =>
+        await s.exchange({
+          grant_type: 'refresh_token',
+          refresh_token: current.refresh_token,
+        });
+      // Two refreshes 80 days apart outlive any fixed 90-day lifetime.
+      for (let i = 0; i < 2; i++) {
+        vi.advanceTimersByTime(80 * day);
+        const r = await refresh();
+        expect(r.status).toBe(200);
+        current = await r.json();
+      }
+      const [connection] = await s.oauth.list(s.a.subject);
+      expect(Date.parse(connection!.expiresAt) - Date.now()).toBe(90 * day);
+      vi.advanceTimersByTime(90 * day + 1);
+      expect((await refresh()).status).toBe(400);
+      expect(await s.oauth.list(s.a.subject)).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('rejects stale, expired and revoked proposals, and deletes records while revoking clients', async () => {
     const s = await setup();
     const token = await s.tokens();

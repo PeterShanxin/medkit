@@ -353,7 +353,8 @@ export function ConnectionsScreen() {
                     {c.scopes.includes('records:write')
                       ? 'Can read permitted records and add or correct records'
                       : 'Can read permitted records'}{' '}
-                    · Until {new Date(c.expiresAt).toLocaleDateString()}
+                    · Ends {new Date(c.expiresAt).toLocaleDateString()} if
+                    unused
                   </Copy>
                   <Copy muted size={12}>
                     {c.scopes
