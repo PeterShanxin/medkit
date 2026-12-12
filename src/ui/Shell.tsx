@@ -1,6 +1,6 @@
 import { Pressable } from './interaction';
 import React from 'react';
-import { Link, usePathname } from 'expo-router';
+import { Link, usePathname, useRouter } from 'expo-router';
 import { Platform, ScrollView, View } from 'react-native';
 import {
   Activity,
@@ -72,7 +72,9 @@ function Brand() {
 
 export function Shell({ children }: React.PropsWithChildren) {
   const t = useTheme();
-  const { state, mode, setMode, error, refresh, connected } = useRecords();
+  const { state, mode, setMode, error, refresh, connected, signInRequired } =
+    useRecords();
+  const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   if (!state) return <LoadingRecords />;
@@ -242,13 +244,27 @@ export function Shell({ children }: React.PropsWithChildren) {
             </View>
           )}
           {error && (
-            <View style={{ gap: 10, marginBottom: 20 }}>
-              <Notice>{error}</Notice>
-              <Button
-                label="Refresh records"
-                kind="secondary"
-                onPress={() => void refresh()}
-              />
+            <View style={{ marginBottom: 20 }}>
+              <Notice
+                action={
+                  signInRequired ? (
+                    <Button
+                      label="Sign in again"
+                      small
+                      onPress={() => router.push('/connections?reconnect=1')}
+                    />
+                  ) : (
+                    <Button
+                      label="Refresh records"
+                      kind="secondary"
+                      small
+                      onPress={() => void refresh()}
+                    />
+                  )
+                }
+              >
+                {error}
+              </Notice>
             </View>
           )}
           {connected && (

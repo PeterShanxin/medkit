@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
+import { ArrowLeft } from 'lucide-react-native';
 import { Platform, View } from 'react-native';
 import { z } from 'zod';
 import { connectionRequest } from '../../storage/connected-client';
@@ -8,6 +9,7 @@ import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
 
 export function IntegrationsScreen() {
+  const router = useRouter();
   const { connected } = useRecords();
   const [mcpUrl, setMcpUrl] = useState('');
   const [claudeClientId, setClaudeClientId] = useState('');
@@ -34,6 +36,15 @@ export function IntegrationsScreen() {
   }, []);
   return (
     <>
+      <View style={{ marginBottom: 18 }}>
+        <Button
+          label="Settings"
+          icon={ArrowLeft}
+          kind="quiet"
+          small
+          onPress={() => router.push('/settings')}
+        />
+      </View>
       <PageHeading title="Apps & access" />
       <View style={{ maxWidth: 800, gap: 24 }}>
         <Panel>
@@ -198,9 +209,6 @@ export function IntegrationsScreen() {
             </View>
           )}
         </Panel>
-        <Link href="/settings">
-          <Copy>Back to settings</Copy>
-        </Link>
       </View>
     </>
   );

@@ -164,6 +164,30 @@ test('connected medicine record, human review, reload, offline cache and revocat
       page.getByText(/Showing the last downloaded records/),
     ).toHaveCount(0);
     await page.goto(base + '/connections');
+    // An expired session on this same screen: the banner opens sign-in every time.
+    await page.route('**/api/records', (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Sign in again to access this space.' }),
+      }),
+    );
+    await page.reload();
+    const signInAgain = page.getByRole('button', {
+      name: 'Sign in again',
+      exact: true,
+    });
+    const reconnectForm = page.getByText('Reconnect your space', {
+      exact: true,
+    });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await signInAgain.click();
+      await expect(reconnectForm).toBeVisible();
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(reconnectForm).toHaveCount(0);
+    }
+    await page.unroute('**/api/records');
+    await page.goto(base + '/connections');
     await page
       .getByRole('button', { name: 'Revoke access', exact: true })
       .click();

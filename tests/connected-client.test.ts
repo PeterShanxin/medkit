@@ -33,6 +33,32 @@ it('reads cached records offline and blocks writes until a current server versio
     s.client.execute({ operationId: randomUUID(), commands: [f.dose()] }),
   ).rejects.toThrow('Refresh');
 });
+it('asks for a new sign-in only when the server rejects the session', async () => {
+  const f = fixture(),
+    s = setup(f.state);
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: 'Sign in again to access this space.' }),
+        { status: 401 },
+      ),
+    );
+  vi.stubGlobal('fetch', fetcher);
+  expect((await s.client.load()).medicines).toHaveLength(1);
+  expect(s.client.signInRequired).toBe(true);
+  expect(s.client.syncError).toBe(
+    'Your session has expired. Showing the last downloaded records. Changes require a connection.',
+  );
+  fetcher.mockRejectedValue(new TypeError('Offline'));
+  await s.client.load();
+  expect(s.client.signInRequired).toBe(false);
+  fetcher.mockResolvedValue(
+    new Response(JSON.stringify({ state: f.state, version: 1 })),
+  );
+  await s.client.load();
+  expect(s.client.signInRequired).toBe(false);
+});
 it('does not replace downloaded records on a version conflict or another account response', async () => {
   const s = setup();
   const fetcher = vi

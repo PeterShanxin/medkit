@@ -345,7 +345,12 @@ export function Toggle({
 export function Notice({
   children,
   danger = false,
-}: React.PropsWithChildren<{ danger?: boolean }>) {
+  action,
+}: React.PropsWithChildren<{
+  danger?: boolean;
+  /** Shown on the notice's right, wrapping below the text on narrow screens. */
+  action?: React.ReactNode;
+}>) {
   const t = useTheme();
   return (
     <View
@@ -354,11 +359,24 @@ export function Notice({
         backgroundColor: danger ? t.dangerBg : t.warningBg,
         padding: 14,
         borderRadius: 12,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 12,
       }}
     >
-      <Copy size={13} style={{ color: danger ? t.danger : t.warning }}>
+      <Copy
+        size={13}
+        style={{
+          color: danger ? t.danger : t.warning,
+          flexGrow: 1,
+          flexShrink: 1,
+          flexBasis: 220,
+        }}
+      >
         {children}
       </Copy>
+      {action}
     </View>
   );
 }
