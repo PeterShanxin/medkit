@@ -139,6 +139,45 @@ export class Database {
           await this.delete(namespace, row.key);
     });
   }
+  // Keep only a digest of the request key to prevent replay after removing a draft.
+  async pruneReviewDrafts(now = Date.now()) {
+    const cutoff = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { results } = await this.sql
+      .prepare(
+        `SELECT namespace,key,revision,json_extract(value,'$.requestKey') AS requestKey
+        FROM entries WHERE namespace >= 'proposals:' AND namespace < 'proposals;'
+        AND json_extract(value,'$.status') = 'pending'
+        AND json_extract(value,'$.expiresAt') <= ?
+        AND json_type(value,'$.requestKey') = 'text'
+        ORDER BY json_extract(value,'$.expiresAt'), namespace, key LIMIT 40`,
+      )
+      .bind(cutoff)
+      .all<{
+        namespace: string;
+        key: string;
+        revision: string;
+        requestKey: string;
+      }>();
+    if (!results.length) return;
+    await this.sql.batch(
+      results.map((row) =>
+        this.sql
+          .prepare(
+            'UPDATE entries SET value=?,revision=? WHERE namespace=? AND key=? AND revision=?',
+          )
+          .bind(
+            JSON.stringify({
+              pruned: true,
+              requestKeyHash: hash(row.requestKey),
+            }),
+            randomUUID(),
+            row.namespace,
+            row.key,
+            row.revision,
+          ),
+      ),
+    );
+  }
   async atomic<T>(fn: () => T | Promise<T>): Promise<T> {
     if (this.context.getStore()) return fn();
     for (let attempt = 0; attempt < 4; attempt++) {

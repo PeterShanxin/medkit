@@ -36,11 +36,20 @@ async function main() {
         `MedKit connected server is listening on ${host}:${port}. Remote access requires a trusted HTTPS reverse proxy.`,
       ),
     );
-    const stop = () =>
+    const prune = () => {
+      void db.pruneReviewDrafts().catch(() => {
+        console.error('Review draft cleanup did not complete.');
+      });
+    };
+    prune();
+    const cleanup = setInterval(prune, 60 * 60_000);
+    const stop = () => {
+      clearInterval(cleanup);
       server.close(() => {
         db.close();
         process.exit(0);
       });
+    };
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
   }
