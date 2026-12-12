@@ -63,6 +63,8 @@ export class ConnectedService {
   private current: ConnectedRecords | null = null;
   private versions = new WeakMap<State, number>();
   syncError = '';
+  // True when the server rejected the browser session, so only signing in again helps.
+  signInRequired = false;
   private closed = false;
   constructor(
     private cache: RecordStore,
@@ -79,6 +81,7 @@ export class ConnectedService {
     this.current = value;
     this.versions.set(value.state, value.version);
     this.syncError = '';
+    this.signInRequired = false;
     try {
       await this.cache.transact(() => value.state);
     } catch {
@@ -93,8 +96,14 @@ export class ConnectedService {
         await connectionRequest('records', undefined, this.subject),
       );
     } catch (error) {
-      this.syncError =
-        error instanceof Error ? error.message : 'Refresh failed.';
+      this.signInRequired =
+        error instanceof ConnectionError && error.status === 401;
+      // The banner's own Sign in again button says what to do; the text says what happened.
+      this.syncError = this.signInRequired
+        ? 'Your session has expired.'
+        : error instanceof Error
+          ? error.message
+          : 'Refresh failed.';
       const cached = await this.cache.read();
       if (!cached) throw error;
       if (cached.profile.id !== this.subject)

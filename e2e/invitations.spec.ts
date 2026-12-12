@@ -103,9 +103,7 @@ test('host invites isolated users from the app and revokes access without sharin
     await expect(
       page.getByRole('textbox', { name: 'GitHub username', exact: true }),
     ).toHaveCount(0);
-    await page
-      .getByRole('link', { name: 'Back to settings', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(
       page.getByText('Invite people', { exact: true }),
     ).toBeVisible();

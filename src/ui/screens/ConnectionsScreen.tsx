@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
-import { Link, useLocalSearchParams } from 'expo-router';
+import { Link, useLocalSearchParams, useRouter } from 'expo-router';
+import { ArrowLeft } from 'lucide-react-native';
 import { z } from 'zod';
 import {
   aiWriteSettingsSchema,
@@ -25,15 +26,21 @@ import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
 
 export function ConnectionsScreen() {
+  const router = useRouter();
   const { state, connected, connect, disconnect, refresh, mode } = useRecords();
   const subject = connected ? state?.profile.id : undefined;
   const connectionRequest = useCallback(
     (path: string, body?: unknown) => request(path, body, subject),
     [subject],
   );
-  const { review: requestedId, signin } = useLocalSearchParams<{
+  const {
+    review: requestedId,
+    signin,
+    reconnect,
+  } = useLocalSearchParams<{
     review?: string;
     signin?: string;
+    reconnect?: string;
   }>();
   const [available, setAvailable] = useState<boolean | null>(null);
   const [githubAvailable, setGithubAvailable] = useState(false);
@@ -51,6 +58,18 @@ export function ConnectionsScreen() {
   const [aiWrites, setAiWrites] = useState<AiWriteSettings | null>(null);
   const [message, setMessage] = useState('');
   const [reconnecting, setReconnecting] = useState(false);
+  // The expired-session banner links here with ?reconnect=1 to open sign-in directly,
+  // also when this screen is already open; closing the form clears the flag so the
+  // banner can open it again.
+  useEffect(() => {
+    if (reconnect !== '1') return;
+    setKey('');
+    setReconnecting(true);
+  }, [reconnect]);
+  const closeReconnect = () => {
+    setReconnecting(false);
+    if (reconnect) router.setParams({ reconnect: undefined });
+  };
   useEffect(() => {
     if (Platform.OS !== 'web') {
       setAvailable(false);
@@ -128,6 +147,15 @@ export function ConnectionsScreen() {
     );
   return (
     <>
+      <View style={{ marginBottom: 18 }}>
+        <Button
+          label="Settings"
+          icon={ArrowLeft}
+          kind="quiet"
+          small
+          onPress={() => router.push('/settings')}
+        />
+      </View>
       <PageHeading title="Connections" />
       <View style={{ maxWidth: 800, gap: 24 }}>
         <Link href="/integrations">
@@ -452,15 +480,12 @@ export function ConnectionsScreen() {
             </Panel>
           </>
         )}
-        <Link href="/settings">
-          <Copy>Back to settings</Copy>
-        </Link>
       </View>
       {reconnecting && (
         <FormDialog
           title="Reconnect your space"
           submitLabel="Sign in"
-          onClose={() => setReconnecting(false)}
+          onClose={closeReconnect}
           onSubmit={async () => {
             await connect(key, false);
             setKey('');
