@@ -280,7 +280,13 @@ export function ConnectionsScreen() {
                 </View>
               ))}
               {reviews
-                .filter((r) => r.status !== 'pending' && r.source !== 'direct')
+                .filter(
+                  (r) =>
+                    r.status !== 'pending' &&
+                    r.status !== 'expired' &&
+                    r.status !== 'stale' &&
+                    r.source !== 'direct',
+                )
                 .slice(0, 5)
                 .map((r) => (
                   <Copy key={r.id} muted size={13} style={{ marginTop: 14 }}>

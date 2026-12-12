@@ -602,3 +602,21 @@ it('shares login throttling across trailing-slash and case variants', async () =
   ])
     expect((await request(route, {})).status).toBe(429);
 });
+
+it('D1 strips an expired undecided draft without touching saved history', async () => {
+  const namespace = `proposals:${randomUUID()}`;
+  const expiresAt = '2026-01-01T00:00:00.000Z';
+  const requestKey = 'synthetic-client:sample-request';
+  const contents = { expiresAt, requestKey, userStatement: 'Synthetic draft' };
+  await db.put(namespace, 'prune', { ...contents, status: 'pending' });
+  await db.put(namespace, 'retain', { ...contents, status: 'applied' });
+  await db.pruneReviewDrafts(Date.parse('2026-02-01T00:00:00.000Z'));
+  expect(await db.get(namespace, 'prune', z.unknown())).toEqual({
+    pruned: true,
+    requestKeyHash: createHash('sha256').update(requestKey).digest('hex'),
+  });
+  expect(await db.get(namespace, 'retain', z.unknown())).toEqual({
+    ...contents,
+    status: 'applied',
+  });
+});

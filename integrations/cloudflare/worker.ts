@@ -117,5 +117,6 @@ export default {
     )
       .bind(Date.now())
       .run();
+    await openD1(env.DB).pruneReviewDrafts();
   },
 } satisfies ExportedHandler<Bindings>;

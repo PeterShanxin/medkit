@@ -43,6 +43,12 @@ const savedProposal = reviewSchema.extend({
   // Set when undo is only correct while no later change touched the records.
   undoVersion: z.number().int().optional(),
 });
+const storedProposal = z.union([
+  savedProposal,
+  z.object({ pruned: z.literal(true), requestKeyHash: z.string() }),
+]);
+const reviewNotAvailable = () =>
+  new RequestError(404, 'This request is unavailable.');
 const defaultAiWrites: AiWriteSettings = { directSave: true };
 const operationSchema = z.object({ hash: z.string() });
 export class Records {
@@ -120,6 +126,21 @@ export class Records {
       return await this.db.records(subject);
     });
   }
+  private async findProposal(namespace: string, requestKey: string) {
+    const keyHash = hash(requestKey);
+    for (const p of await this.db.list(namespace, storedProposal)) {
+      if ('pruned' in p) {
+        if (p.requestKeyHash === keyHash)
+          throw new RequestError(
+            409,
+            'This draft expired. Confirm a new request.',
+          );
+      } else if (p.requestKey === requestKey) {
+        return p;
+      }
+    }
+    return undefined;
+  }
   async propose(
     subject: string,
     grantId: string,
@@ -131,9 +152,7 @@ export class Records {
       const namespace = `proposals:${subject}`;
       const requestKey = `${grantId}:${input.requestId}`;
       const requestHash = hash(JSON.stringify(input));
-      const previous = (await this.db.list(namespace, savedProposal)).find(
-        (p) => p.requestKey === requestKey,
-      );
+      const previous = await this.findProposal(namespace, requestKey);
       if (previous) {
         if (previous.requestHash !== requestHash)
           throw new RequestError(
@@ -216,9 +235,7 @@ export class Records {
       const namespace = `proposals:${subject}`;
       const requestKey = `${grant.id}:${input.requestId}`;
       const requestHash = hash(JSON.stringify(input));
-      const previous = (await this.db.list(namespace, savedProposal)).find(
-        (p) => p.requestKey === requestKey,
-      );
+      const previous = await this.findProposal(namespace, requestKey);
       if (previous) {
         if (previous.requestHash !== requestHash)
           throw new RequestError(
@@ -260,8 +277,8 @@ export class Records {
   async undo(subject: string, id: string): Promise<Review> {
     return await this.db.atomic(async () => {
       const namespace = `proposals:${subject}`;
-      const p = await this.db.get(namespace, id, savedProposal);
-      if (!p) throw new RequestError(404, 'This change is unavailable.');
+      const p = await this.db.get(namespace, id, storedProposal);
+      if (!p || 'pruned' in p) throw reviewNotAvailable();
       if (p.status === 'undone') return reviewSchema.parse(p);
       if (p.source !== 'direct' || p.status !== 'applied' || !p.undo)
         throw new RequestError(
@@ -312,17 +329,18 @@ export class Records {
   }
   async list(subject: string): Promise<Review[]> {
     const reviews: Review[] = [];
-    for (const p of await this.db.list(`proposals:${subject}`, savedProposal))
-      reviews.push(await this.visible(subject, p));
+    for (const p of await this.db.list(`proposals:${subject}`, storedProposal))
+      if (!('pruned' in p)) reviews.push(await this.visible(subject, p));
     return reviews.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   async cancelGrant(subject: string, grantId?: string) {
     for (const proposal of await this.db.list(
       `proposals:${subject}`,
-      savedProposal,
+      storedProposal,
     )) {
       if (
+        !('pruned' in proposal) &&
         (!grantId || proposal.grantId === grantId) &&
         proposal.status === 'pending'
       ) {
@@ -334,9 +352,9 @@ export class Records {
     }
   }
   async get(subject: string, grantId: string, id: string): Promise<Review> {
-    const p = await this.db.get(`proposals:${subject}`, id, savedProposal);
-    if (!p || p.grantId !== grantId)
-      throw new RequestError(404, 'This request is unavailable.');
+    const p = await this.db.get(`proposals:${subject}`, id, storedProposal);
+    if (!p || 'pruned' in p || p.grantId !== grantId)
+      throw reviewNotAvailable();
     return await this.visible(subject, p);
   }
   async decide(
@@ -347,8 +365,8 @@ export class Records {
   ): Promise<Review> {
     return await this.db.atomic(async () => {
       const namespace = `proposals:${subject}`;
-      const p = await this.db.get(namespace, id, savedProposal);
-      if (!p) throw new RequestError(404, 'This request is unavailable.');
+      const p = await this.db.get(namespace, id, storedProposal);
+      if (!p || 'pruned' in p) throw reviewNotAvailable();
       if (
         (p.status === 'applied' && approve) ||
         (p.status === 'rejected' && !approve)

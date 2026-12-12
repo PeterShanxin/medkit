@@ -718,6 +718,79 @@ describe('OAuth and HTTP MCP', () => {
       async () => await s.oauth.access(token.access_token),
     ).rejects.toThrow();
   });
+  it('prunes only old undecided review contents and blocks a replay through direct saving', async () => {
+    const s = await setup();
+    const t0 = new Date(now);
+    const records = new Records(s.db, () => t0.toISOString());
+    const grant = {
+      id: randomUUID(),
+      clientName: 'Synthetic',
+      directWrite: true,
+    };
+    const draft = s.input();
+    const pending = await records.propose(
+      s.a.subject,
+      grant.id,
+      grant.clientName,
+      draft,
+    );
+    const rejected = await records.propose(
+      s.a.subject,
+      grant.id,
+      grant.clientName,
+      s.input(),
+    );
+    await records.decide(s.a.subject, rejected.id, false, () => {});
+    const applied = await records.save(s.a.subject, grant, s.input());
+    const undone = await records.save(s.a.subject, grant, s.input());
+    await records.undo(s.a.subject, undone.id);
+    const boundary = Date.parse(pending.expiresAt) + 30 * 24 * 60 * 60 * 1000;
+    const latest = new Records(s.db, () =>
+      new Date(boundary - 60_000).toISOString(),
+    );
+    const fresh = await latest.propose(
+      s.a.subject,
+      grant.id,
+      grant.clientName,
+      s.input(),
+    );
+    const snapshot = await s.db.records(s.a.subject);
+
+    await s.db.pruneReviewDrafts(boundary - 1);
+    await expect(
+      latest.get(s.a.subject, grant.id, pending.id),
+    ).resolves.toMatchObject({ status: 'expired' });
+    await s.db.pruneReviewDrafts(boundary);
+    await s.db.pruneReviewDrafts(boundary);
+    await expect(latest.get(s.a.subject, grant.id, pending.id)).rejects.toThrow(
+      'unavailable',
+    );
+    await expect(
+      latest.propose(s.a.subject, grant.id, grant.clientName, draft),
+    ).rejects.toThrow('expired');
+    await expect(latest.save(s.a.subject, grant, draft)).rejects.toThrow(
+      'expired',
+    );
+    expect(await latest.list(s.a.subject)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: rejected.id, status: 'rejected' }),
+        expect.objectContaining({ id: applied.id, status: 'applied' }),
+        expect.objectContaining({ id: undone.id, status: 'undone' }),
+        expect.objectContaining({ id: fresh.id, status: 'pending' }),
+      ]),
+    );
+    expect(await latest.list(s.a.subject)).toHaveLength(4);
+    expect(await s.db.records(s.a.subject)).toEqual(snapshot);
+    const tombstone = await s.db.get(
+      `proposals:${s.a.subject}`,
+      pending.id,
+      z.unknown(),
+    );
+    expect(tombstone).toEqual({
+      pruned: true,
+      requestKeyHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
+  });
   it('does not overwrite an existing connected space or import demo records', async () => {
     const s = await setup();
     await expect(
