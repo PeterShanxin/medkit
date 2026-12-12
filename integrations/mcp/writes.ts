@@ -37,7 +37,7 @@ export function registerWriteTools(
     'prepare_record_change',
     {
       description:
-        'Prepare a medicine, batch, actual dose, symptom, recovery, stock adjustment, or dose correction for the owner to review in MedKit. This does NOT save a medical record. Use only an explicit user request; a suggestion or schedule is never evidence of consumption. Ask for missing identity, amount, unit, time, and batch details; never infer these. Preserve requestId and identical input when retrying. The owner must open reviewUrl and confirm. Never claim the change was recorded until status is applied. No prescription plans or diagnoses can be changed. Extracted labels remain unverified.',
+        'Prepare a medicine, batch, actual dose, symptom, recovery, stock adjustment, or dose correction for the owner to review in MedKit. This does NOT save a medical record. Use only an explicit user request; a suggestion or schedule is never evidence of consumption. Ask for missing identity, amount, unit, time, and batch details; never infer these. Preserve requestId and identical input when retrying. The owner must open reviewUrl and confirm. Never claim the change was recorded until status is applied. No prescription plans or diagnoses can be changed. Extracted labels remain unverified: an OTC or prescription classification you read from the package is kept in the medicine notes with its source, and the owner confirms the classification in MedKit.',
       inputSchema: proposalInputSchema,
       outputSchema,
       annotations: {

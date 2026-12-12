@@ -2,17 +2,32 @@ import type { Command } from '../../domain/commands';
 import type { State } from '../../domain/model';
 import type { Change } from './contracts';
 
+type MedicineChange = Extract<Change, { kind: 'add_medicine' }>['medicine'];
+/** An assistant's reading of the package classification, kept as an unverified note. */
+export function classificationReading(medicine: MedicineChange) {
+  if (medicine.classification === 'unknown') return '';
+  const label = medicine.classification === 'otc' ? 'OTC' : 'Prescription';
+  const source = medicine.classificationSource;
+  return `Assistant read the label as ${label} (unverified)${source ? `: ${source}` : ''}`;
+}
+
 export function changeCommands(change: Change, id: () => string): Command[] {
   switch (change.kind) {
     case 'add_medicine': {
       const medicineId = id();
       // Extracted labels remain unverified even when a model claims verification.
+      // The assistant's classification reading is kept in notes for the owner to confirm.
+      const reading = classificationReading(change.medicine);
       return [
         {
           type: 'medicine.save',
           id: medicineId,
           data: {
             ...change.medicine,
+            notes: [change.medicine.notes, reading]
+              .filter(Boolean)
+              .join('\n')
+              .slice(0, 4000),
             labelChecked: false,
             classification: 'unknown',
             classificationSource: '',
@@ -119,9 +134,13 @@ export function describeChange(change: Change, state: State) {
       add('Storage location', change.batch.location || 'Not recorded');
       add('Low stock at', change.batch.lowStockAt);
       add('Notes', m.notes || 'None');
+      const reading = classificationReading(m);
+      if (reading) add('Label classification', reading);
       add(
         'Verification',
-        'Label and OTC/prescription classification remain unverified.',
+        reading
+          ? 'Label and classification are saved as unverified. The reading above is kept in the notes; edit the medicine in MedKit to confirm the classification.'
+          : 'Label and OTC/prescription classification remain unverified.',
       );
       return { title: 'Add medicine', details };
     }

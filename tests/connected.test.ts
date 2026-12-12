@@ -11,7 +11,11 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { createServerApp } from '../integrations/server/app';
 import { Identity } from '../integrations/server/identity';
 import { Records } from '../integrations/server/records';
-import { fixture, now, medicineInput } from './fixtures';
+import { fixture, now, medicineInput, mutate } from './fixtures';
+import {
+  changeCommands,
+  describeChange,
+} from '../src/application/connected/changes';
 import {
   connectionScopes,
   type ProposalInput,
@@ -184,6 +188,36 @@ async function setup(
 }
 
 describe('connected record integrity', () => {
+  it('keeps an assistant classification reading as an unverified note', () => {
+    const change: ProposalInput['change'] = {
+      kind: 'add_medicine',
+      medicine: {
+        ...medicineInput,
+        classification: 'otc',
+        classificationSource: 'Package shows OTC, licence H13023693',
+      },
+      batch: {
+        quantity: 10,
+        expiresOn: null,
+        acquiredOn: null,
+        location: '',
+        lowStockAt: 1,
+      },
+    };
+    const state = emptyState(randomUUID());
+    const [save] = changeCommands(change, randomUUID);
+    const saved = mutate(state, save!).medicines[0]!;
+    expect(saved.classification).toBe('unknown');
+    expect(saved.labelChecked).toBe(false);
+    expect(saved.notes).toBe(
+      'Synthetic test record\nAssistant read the label as OTC (unverified): Package shows OTC, licence H13023693',
+    );
+    expect(
+      describeChange(change, state).details.find(
+        (d) => d.label === 'Label classification',
+      )?.value,
+    ).toContain('licence H13023693');
+  });
   it('persists approved dose and stock atomically across a database restart', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'medkit-connected-'));
     cleanup.push(() => rm(dir, { recursive: true, force: true }));
