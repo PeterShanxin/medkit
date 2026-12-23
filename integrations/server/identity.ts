@@ -48,6 +48,9 @@ export class Identity {
     return session.subject;
   }
   async logout(token: string) {
-    await this.db.delete('sessions', hash(token));
+    await this.db.atomic(async () => {
+      if (await this.db.get('sessions', hash(token), sessionSchema))
+        await this.db.delete('sessions', hash(token));
+    });
   }
 }

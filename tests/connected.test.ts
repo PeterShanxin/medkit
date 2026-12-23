@@ -1,4 +1,5 @@
 import { english, localizer } from '../src/i18n';
+import type { SqlDriver } from '../integrations/server/database';
 import { openDatabase } from '../integrations/server/sqlite';
 import { z } from 'zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +25,10 @@ import {
   type OwnerReview,
   type ProposalInput,
 } from '../src/application/connected/contracts';
-import { healthTimeline } from '../src/application/queries';
+import {
+  consultationSummary,
+  healthTimeline,
+} from '../src/application/queries';
 import { emptyState } from '../src/domain/model';
 
 const cleanup: (() => Promise<void> | void)[] = [];
@@ -1161,5 +1165,134 @@ describe('direct saves confirmed in the assistant chat', () => {
     const state = (await s.db.records(s.a.subject)).state;
     expect(state.doses[0]!.voidedAt).not.toBeNull();
     expect(state.batches[1]).toMatchObject({ discarded: true, quantity: 3 });
+  });
+  it('stops assistants before the storage limit, so the owner can still undo and add records', async () => {
+    const s = await setup();
+    const grant = { id: randomUUID(), clientName: 'Test', directWrite: true };
+    const current = await s.db.records(s.a.subject);
+    // A long history that leaves less room than assistants need.
+    const saved = await s.records.save(s.a.subject, grant, s.input());
+    const { state, version } = await s.db.records(s.a.subject);
+    const filler = { ...state.medicines[0]!, notes: 'n'.repeat(4000) };
+    while (JSON.stringify(state).length < 899_500)
+      state.medicines.push({ ...filler, id: randomUUID() });
+    await s.db.save(s.a.subject, state, version);
+    const large: ProposalInput = {
+      ...s.input(),
+      change: {
+        kind: 'record_dose',
+        dose: { ...s.f.dose().data, notes: 'n'.repeat(4000) },
+      },
+    };
+    await expect(
+      s.records.save(s.a.subject, grant, large),
+    ).rejects.toMatchObject({ status: 413 });
+    await expect(
+      s.records.propose(s.a.subject, grant.id, 'Test', large),
+    ).rejects.toMatchObject({ status: 413 });
+    expect((await s.records.undo(s.a.subject, saved.id)).status).toBe('undone');
+    const dose = s.f.dose();
+    await s.records.execute(s.a.subject, {
+      operationId: randomUUID(),
+      version: (await s.db.records(s.a.subject)).version,
+      commands: [{ ...dose, data: { ...dose.data, notes: 'n'.repeat(4000) } }],
+    });
+    expect((await s.db.records(s.a.subject)).state.doses).toHaveLength(
+      current.state.doses.length + 2,
+    );
+  });
+  it('keeps recorded text on one line of the consultation summary', async () => {
+    const s = await setup();
+    const grant = { id: randomUUID(), clientName: 'Test', directWrite: true };
+    await s.records.save(s.a.subject, grant, {
+      ...s.input(),
+      change: {
+        kind: 'record_dose',
+        dose: {
+          ...s.f.dose().data,
+          notes: 'First\nSecond\r\nThird\u2028Fourth',
+        },
+      },
+    });
+    const { state } = await s.db.records(s.a.subject);
+    const lines = consultationSummary(state, english, now).split(
+      /[\n\r\u2028]/,
+    );
+    expect(lines.filter((l) => l.includes('Second'))).toEqual([
+      expect.stringContaining('First / Second / Third / Fourth'),
+    ]);
+  });
+  it('refreshes without changing the connection list each time, and still revokes', async () => {
+    const s = await setup();
+    let tokens = await s.tokens();
+    const grants = () =>
+      s.db.list('oauth-grants', z.looseObject({ id: z.string() }));
+    const [first] = await grants();
+    for (let i = 0; i < 3; i++) {
+      const response = await s.exchange({
+        grant_type: 'refresh_token',
+        refresh_token: tokens.refresh_token,
+      });
+      expect(response.status).toBe(200);
+      tokens = await response.json();
+    }
+    expect(await grants()).toEqual([first]);
+    const cookie = await s.login();
+    await s.request(`/api/connections/${first!.id}/revoke`, {}, { cookie });
+    expect(
+      (await s.request('/mcp', {}, { token: tokens.access_token })).status,
+    ).toBe(401);
+  });
+  it('revokes while other requests commit', async () => {
+    const s = await setup();
+    const cookie = await s.login();
+    const dead = await s.tokens();
+    const revokeOld = () =>
+      fetch(s.base + '/revoke', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: 'test-client',
+          token: dead.refresh_token,
+        }),
+      });
+    expect((await revokeOld()).status).toBe(200);
+    const active = await s.tokens();
+    const client = await s.client(active.access_token);
+    const [grant] = (await (
+      await s.request('/api/connections', undefined, { cookie })
+    ).json()) as { id: string }[];
+
+    const driver = (s.db as unknown as { sql: SqlDriver }).sql;
+    const commit = driver.batch.bind(driver);
+    let attempts = 0;
+    let writing = false;
+    const busy = vi.spyOn(driver, 'batch').mockImplementation(async (batch) => {
+      if (!writing) {
+        writing = true;
+        attempts++;
+        await revokeOld();
+        await client.callTool({
+          name: 'prepare_record_change',
+          arguments: s.input(),
+        });
+        writing = false;
+      }
+      return commit(batch);
+    });
+    const revoked = await s.request(
+      `/api/connections/${grant!.id}/revoke`,
+      {},
+      { cookie },
+    );
+    expect([revoked.status, attempts]).toEqual([200, 1]);
+    busy.mockRestore();
+    expect(
+      (await s.request('/mcp', {}, { token: active.access_token })).status,
+    ).toBe(401);
+    const reviews = (await (
+      await s.request('/api/reviews', undefined, { cookie })
+    ).json()) as OwnerReview[];
+    expect(reviews.map((r) => r.status)).toEqual(['rejected']);
   });
 });

@@ -494,7 +494,7 @@ it('rolls back every staged write on failure and retries an authorization change
       .prepare('SELECT count(*) AS count FROM transaction_guard')
       .first('count'),
   ).toBe(0);
-  await db.delete('synthetic');
+  await db.clear('synthetic');
 });
 it('rechecks revoked authorization after a conflicting commit and never saves the pending change', async () => {
   const sql = await mf.getD1Database('DB'),
@@ -521,12 +521,12 @@ it('rechecks revoked authorization after a conflicting commit and never saves th
   resume();
   await denied;
   expect(await db.get('synthetic', 'forbidden', z.unknown())).toBeNull();
-  await db.delete('synthetic');
+  await db.clear('synthetic');
 });
 it('deletes a long history atomically without one D1 statement per entry', async () => {
   for (let i = 0; i < 60; i++)
     await db.put('synthetic', String(i), { value: i });
-  await db.delete('synthetic');
+  await db.clear('synthetic');
   expect(await db.list('synthetic', z.unknown())).toEqual([]);
 });
 
@@ -620,4 +620,144 @@ it('D1 strips an expired undecided draft without touching saved history', async 
     ...contents,
     status: 'applied',
   });
+});
+it('revokes a connection and erases an account with a large history', async () => {
+  const people = await new Identity(db).provision();
+  const records = new Records(db);
+  const oauth = new OAuth(db, new URL(base), [
+    {
+      client_id: 'test-client',
+      client_name: 'Synthetic client',
+      redirect_uris: ['http://127.0.0.1/callback'],
+    },
+  ]);
+  const grant = {
+    id: randomUUID(),
+    subject: people.subject,
+    clientId: 'test-client',
+    clientName: 'Synthetic client',
+    scopes: [...connectionScopes],
+    expiresAt: Date.now() + 60_000,
+    revoked: false,
+    directWrite: true,
+  };
+  await db.put('oauth-grants', grant.id, grant);
+  const namespace = `proposals:${people.subject}`;
+  const draft = await records.propose(people.subject, grant.id, 'Synthetic', {
+    requestId: randomUUID(),
+    userStatement: 'Synthetic request',
+    change: {
+      kind: 'start_episode',
+      episode: { title: 'Cough', onsetAt: now, notes: '' },
+      symptoms: [],
+    },
+  });
+  const stored = await db.get(namespace, draft.id, z.looseObject({}));
+  for (let i = 0; i < 24; i++)
+    await db.put(namespace, randomUUID(), {
+      ...stored,
+      id: randomUUID(),
+      requestKey: `${grant.id}:${randomUUID()}`,
+      userStatement: '"'.repeat(400_000),
+    });
+  const login = await request(
+    '/api/login',
+    { key: people.key },
+    {
+      'CF-Connecting-IP': '192.0.2.90',
+    },
+  );
+  const headers = { Cookie: login.headers.get('set-cookie')!.split(';')[0]! };
+  const sql = await mf.getD1Database('DB');
+  // The local D1 accepts larger bound values than the 2 MB that Cloudflare documents.
+  const limited = openD1({
+    prepare: (query) => {
+      const statement = sql.prepare(query);
+      const bind = statement.bind.bind(statement);
+      statement.bind = (...values: unknown[]) => {
+        for (const value of values)
+          if (typeof value === 'string' && value.length > 2_000_000)
+            throw new Error('Bound value too large');
+        return bind(...values);
+      };
+      return statement;
+    },
+    batch: (statements) => sql.batch(statements),
+  });
+  await limited.atomic(() =>
+    new Records(limited).cancelGrant(people.subject, randomUUID()),
+  );
+  const revoked = await request(
+    `/api/connections/${grant.id}/revoke`,
+    {},
+    headers,
+  );
+  expect(revoked.status, await revoked.clone().text()).toBe(200);
+  await expect(oauth.grant(grant.id)).rejects.toThrow('revoked');
+  const pending = () =>
+    sql
+      .prepare(
+        "SELECT count(*) AS n FROM entries WHERE namespace=? AND json_extract(value,'$.status')='pending'",
+      )
+      .bind(namespace)
+      .first('n');
+  expect(await pending()).toBe(0);
+
+  await sql
+    .prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<20000)
+      INSERT INTO entries SELECT ?,'synthetic-'||i,'{}','r' FROM n`,
+    )
+    .bind(`audit:${people.subject}`)
+    .run();
+  const erased = await request('/api/erase', { version: 0 }, headers);
+  expect(erased.status, await erased.clone().text()).toBe(200);
+  for (const name of ['audit', 'proposals'])
+    expect(
+      await sql
+        .prepare('SELECT count(*) AS n FROM entries WHERE namespace=?')
+        .bind(`${name}:${people.subject}`)
+        .first('n'),
+    ).toBe(0);
+  // Only this account was cleared.
+  expect((await db.records(account.subject)).state.medicines).not.toHaveLength(
+    0,
+  );
+});
+it('bounds connection requests and removes them after they expire', async () => {
+  const headers = { 'CF-Connecting-IP': '192.0.2.91' };
+  const query = (extra: Record<string, string>) => ({
+    response_type: 'code',
+    client_id: 'test-client',
+    redirect_uri: 'http://127.0.0.1/callback',
+    code_challenge: 'c'.repeat(43),
+    code_challenge_method: 'S256',
+    resource: base + '/mcp',
+    ...extra,
+  });
+  const count = async () =>
+    (await db.list('oauth-pending', z.unknown())).length;
+  const before = await count();
+  expect(
+    (await request('/authorize', query({ state: 's'.repeat(20_000) }), headers))
+      .status,
+  ).toBeGreaterThanOrEqual(400);
+  const oversized: Record<string, string>[] = [
+    { state: 's'.repeat(3000) },
+    { code_challenge: 'c'.repeat(3000) },
+  ];
+  for (const extra of oversized) {
+    const refused = await request('/authorize', query(extra), headers);
+    expect(refused.headers.get('location')).toContain('error=invalid_request');
+  }
+  expect(await count()).toBe(before);
+  const statuses: number[] = [];
+  for (let i = 0; i < 12; i++)
+    statuses.push(
+      (await request('/authorize', query({ state: 'ok' }), headers)).status,
+    );
+  expect(statuses).toContain(302);
+  expect(statuses.at(-1)).toBe(429);
+  await db.pruneExpired(Date.now() + 6 * 60_000);
+  expect(await count()).toBe(0);
 });
