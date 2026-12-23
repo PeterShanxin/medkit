@@ -1,0 +1,156 @@
+export const forms = {
+  // Shared by several forms
+  medicine: 'Medicine',
+  unitFallback: 'unit',
+  quantityIn: 'Quantity ({unit})',
+  expiryDateOptional: 'Expiry date (optional)',
+  relatedEpisode: 'Related episode',
+  noEpisode: 'No episode',
+  symptom: 'Symptom',
+  notes: 'Notes',
+  notesOptional: 'Notes (optional)',
+
+  // Record a dose
+  submit_taken: 'Confirm dose taken',
+  submit_skipped: 'Record skipped dose',
+  submit_missed: 'Record missed dose',
+  amountIn: 'Amount ({unit})',
+  amountPlaceholder: 'Amount actually taken',
+  doseOutcome: 'Dose outcome',
+  doseAt: 'When (local time)',
+  inventoryBatch: 'Inventory batch',
+  noBatch: 'No batch / stock unchanged',
+  unspecifiedLocation: 'Unspecified location',
+  expiresOn: 'expires {date}',
+  expiryUnknown: 'expiry unknown',
+  expiredBatchNotice:
+    'This batch was expired at the entered time. This form records what already happened; it does not recommend taking it.',
+  deductStock: 'Deduct this amount from the selected batch',
+  resolvedEpisode: '{title} (resolved)',
+  doseNotes: 'Notes, effects, or side effects (optional)',
+  takenLimit:
+    'Confirm only a dose you actually took. Plans do not create dose records.',
+  notTakenLimit: 'This records an outcome only. Inventory will not change.',
+
+  // Correct a dose
+  correctDoseTitle: 'Correct dose record',
+  voidRecord: 'Void this record',
+  correctedOutcome_taken: 'taken',
+  correctedOutcome_skipped: 'skipped',
+  correctedOutcome_missed: 'missed',
+  correctionNotice:
+    'The original record remains visible as corrected. If needed, record the correct dose afterward.',
+  correctionReason: 'Reason for correction',
+  returnStock: 'Return the deducted amount to the original batch',
+  returnStockHint: 'Use only if the medicine was not consumed.',
+
+  // Start an episode
+  episodeTitle: 'Start a health episode',
+  startEpisode: 'Start episode',
+  episodeName: 'Episode name',
+  episodeNamePlaceholder: 'e.g. Feeling under the weather',
+  symptomPlaceholder: 'What are you experiencing?',
+  severity: 'Severity',
+  startedAt: 'Started (local time)',
+  symptomLimit:
+    'Symptoms are your observations. They are not a confirmed diagnosis.',
+
+  // Record an observation
+  recordObservation: 'Record observation',
+  observedAt: 'Observed (local time)',
+  progressNotes: 'Progress or notes (optional)',
+
+  // Record a consultation
+  consultationTitle: 'Record a consultation',
+  consultationAt: 'Consultation (local time)',
+  consultationNotes: 'Consultation and treatment notes',
+  diagnosis: 'Diagnosis (optional)',
+  diagnosisSource: 'Diagnosis source',
+  userReported: 'User reported',
+  clinicianConfirmed: 'Clinician confirmed',
+
+  // Mark an episode as recovered
+  recoveryAt: 'Recovery (local time)',
+  recoveryLimit:
+    'Symptoms and dose records stay in your history. Medication plans stay as recorded; recovery does not change treatment instructions.',
+
+  // Add or edit a medicine
+  editMedicine: 'Edit medicine',
+  saveMedicine: 'Save medicine',
+  addToCabinet: 'Add to cabinet',
+  assistantIntro:
+    'Prefer not to type? Send a photo of the package to ChatGPT or Claude connected to MedKit. The assistant reads it, shows you a summary, and saves it to your connected cabinet once you confirm in the chat. You can undo it in Connections.',
+  assistantLink: 'Set up an AI assistant →',
+  medicineName: 'Medicine name',
+  medicineNamePlaceholder: 'Name on the package',
+  genericName: 'Generic or Chinese name (optional)',
+  genericNamePlaceholder: '通用名 / 中文名',
+  form: 'Form',
+  formDefault: 'Tablet',
+  formPlaceholder: 'Tablet, liquid, cream…',
+  stockUnit: 'Stock and dose unit',
+  activeIngredients: 'Active ingredients',
+  ingredientNumber: 'Ingredient {number}',
+  ingredientPlaceholder: 'Copy from the label',
+  strengthNumber: 'Strength {number}',
+  strengthUnknown: 'Unknown',
+  strengthUnitNumber: 'Strength unit {number}',
+  perUnit: 'Per {unit}',
+  removeIngredient: 'Remove ingredient {number}',
+  addIngredient: 'Add ingredient',
+  labelChecked: 'I checked the ingredients and strength against the package',
+  labelCheckedHint:
+    'This records your label check, not a clinical verification.',
+  locationOptional: 'Storage location (optional)',
+  locationPlaceholder: 'Bedroom drawer',
+  fewerDetails: 'Fewer details',
+  moreDetails: 'More details',
+  otherNames: 'Other names (comma-separated)',
+  classification: 'Classification',
+  classificationUnknown: 'Not verified',
+  classificationOtc: 'OTC',
+  classificationPrescription: 'Prescription',
+  classificationSource: 'Classification source',
+  classificationSourcePlaceholder: 'Verified source or pharmacist confirmation',
+
+  // Add or edit a batch
+  editBatchTitle: 'Edit batch details',
+  addBatchTitle: 'Add a batch',
+  saveBatch: 'Save batch',
+  addBatch: 'Add batch',
+  acquiredOnOptional: 'Acquisition date (optional)',
+  location: 'Storage location',
+  lowStockIn: 'Low-stock threshold ({unit})',
+
+  // Add a plan
+  planTitle: 'Add medication plan',
+  savePlan: 'Save plan',
+  plannedAmountIn: 'Planned amount ({unit})',
+  instructions: 'Instructions',
+  instructionsPlaceholder: 'Copy your label or clinician’s instructions',
+  planType: 'Plan type',
+  times: 'Times (24-hour, comma-separated)',
+  timesPlaceholder: '08:00, 20:00',
+  timesHint:
+    'Times are recorded in your device’s local time. Notifications are not enabled.',
+  startDate: 'Start date',
+  endDateOptional: 'End date (optional)',
+  instructionSource: 'Instruction source',
+  userEntered: 'User entered',
+  clinicianProvided: 'Clinician provided',
+  planLimit:
+    'Saving a plan does not record a dose or change stock. MedKit does not verify these instructions.',
+
+  // Safety context
+  profileTitle: 'Personal safety context',
+  saveProfile: 'Save context',
+  allergiesUnknown: 'Not recorded / uncertain',
+  allergiesNoneKnown: 'No known allergies (user reported)',
+  allergiesRecorded: 'Record known allergies',
+  knownAllergies: 'Known allergies (comma-separated)',
+  otherContext: 'Other safety context (optional)',
+  otherContextHint:
+    'Relevant conditions, pregnancy or breastfeeding, age concerns, and other medicines or supplements.',
+  profileLimit:
+    'Your context is included in consultation exports. MedKit does not perform comprehensive allergy or interaction screening.',
+} as const;

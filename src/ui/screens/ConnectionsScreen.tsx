@@ -6,10 +6,19 @@ import { z } from 'zod';
 import {
   aiWriteSettingsSchema,
   connectionSchema,
-  reviewSchema,
+  ownerReviewSchema,
   type AiWriteSettings,
-  type Review,
+  type ConnectionScope,
+  type OwnerReview,
 } from '../../application/connected/contracts';
+import {
+  errorMessage,
+  message,
+  type Localizer,
+  type Message,
+  type MessageKey,
+} from '../../i18n';
+import { reviewDescription } from '../../application/connected/changes';
 import { connectionRequest as request } from '../../storage/connected-client';
 import { startGitHubSignIn } from '../../storage/connection';
 import {
@@ -23,10 +32,21 @@ import {
   SectionTitle,
 } from '../components';
 import { PageHeading } from '../Shell';
+import { useI18n } from '../language';
 import { useRecords } from '../store';
+
+const scopeNames = {
+  'cabinet:read': 'connections.scopeCabinet',
+  'medication:read': 'connections.scopeMedication',
+  'history:read': 'connections.scopeHistory',
+  'safety:read': 'connections.scopeSafety',
+  'records:write': 'connections.scopeWrite',
+} as const satisfies Record<ConnectionScope, MessageKey>;
 
 export function ConnectionsScreen() {
   const router = useRouter();
+  const i18n = useI18n();
+  const { tr, say, dateTime, format } = i18n;
   const { state, connected, connect, disconnect, refresh, mode } = useRecords();
   const subject = connected ? state?.profile.id : undefined;
   const connectionRequest = useCallback(
@@ -46,17 +66,17 @@ export function ConnectionsScreen() {
   const [githubAvailable, setGithubAvailable] = useState(false);
   const [key, setKey] = useState('');
   const [upload, setUpload] = useState('no');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Message | null>(null);
   const [working, setWorking] = useState(false);
-  const [reviews, setReviews] = useState<Review[]>([]);
+  const [received, setReceived] = useState<OwnerReview[]>([]);
   const [connections, setConnections] = useState<
     z.infer<typeof connectionSchema>[]
   >([]);
-  const [selected, setSelected] = useState<Review | null>(null);
+  const [selected, setSelected] = useState<OwnerReview | null>(null);
   const [showAllSaved, setShowAllSaved] = useState(false);
   const [openSaved, setOpenSaved] = useState<string | null>(null);
   const [aiWrites, setAiWrites] = useState<AiWriteSettings | null>(null);
-  const [message, setMessage] = useState('');
+  const [notice, setNotice] = useState<Message | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   // The expired-session banner links here with ?reconnect=1 to open sign-in directly,
   // also when this screen is already open; closing the form clears the flag so the
@@ -96,24 +116,20 @@ export function ConnectionsScreen() {
         connectionRequest('connections'),
         connectionRequest('settings/ai-writes'),
       ]);
-      setReviews(z.array(reviewSchema).parse(r));
+      setReceived(z.array(ownerReviewSchema).parse(r));
       setConnections(z.array(connectionSchema).parse(c));
       setAiWrites(aiWriteSettingsSchema.parse(w));
-      setError('');
+      setError(null);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Connections could not be refreshed.',
-      );
+      setError(errorMessage(cause, 'connections.refreshFailed'));
     }
   }, [connected, connectionRequest]);
   useEffect(() => {
     setSelected(null);
-    setReviews([]);
+    setReceived([]);
     setConnections([]);
     setAiWrites(null);
-    setMessage('');
+    setNotice(null);
   }, [subject]);
   useEffect(() => {
     void load();
@@ -123,19 +139,21 @@ export function ConnectionsScreen() {
   }, [load, connected]);
   async function action(fn: () => Promise<void>) {
     setWorking(true);
-    setError('');
+    setError(null);
     try {
       await fn();
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'The action could not be completed.',
-      );
+      setError(errorMessage(cause, 'connections.actionFailed'));
     } finally {
       setWorking(false);
     }
   }
+  const described = (review: OwnerReview) => ({
+    ...review,
+    ...reviewDescription(review, i18n),
+  });
+  const reviews = received.map(described);
+  const opened = selected && described(selected);
   const allSavedDirectly = reviews.filter((r) => r.source === 'direct');
   const savedDirectly = showAllSaved
     ? allSavedDirectly
@@ -149,51 +167,39 @@ export function ConnectionsScreen() {
     <>
       <View style={{ marginBottom: 18 }}>
         <Button
-          label="Settings"
+          label={tr('common.settings')}
           icon={ArrowLeft}
           kind="quiet"
           small
           onPress={() => router.push('/settings')}
         />
       </View>
-      <PageHeading title="Connections" />
+      <PageHeading title={tr('connections.title')} />
       <View style={{ maxWidth: 800, gap: 24 }}>
         <Link href="/integrations">
-          <Copy>Use MedKit with ChatGPT, Claude & other apps →</Copy>
+          <Copy>{tr('connections.useWithApps')}</Copy>
         </Link>
-        {error && <Notice danger>{error}</Notice>}
+        {error && <Notice danger>{say(error)}</Notice>}
         {signin === 'failed' && (
-          <Notice danger>
-            GitHub sign-in was not completed. Try again with the GitHub account
-            invited to this MedKit website, or use your backup access key.
-          </Notice>
+          <Notice danger>{tr('connections.signInFailed')}</Notice>
         )}
-        {message && <Notice>{message}</Notice>}
+        {notice && <Notice>{say(notice)}</Notice>}
         {!connected ? (
           <Panel>
-            <SectionTitle title="Your connected space" />
+            <SectionTitle title={tr('connections.space')} />
             {available === null ? (
-              <Copy muted>Checking connection availability…</Copy>
+              <Copy muted>{tr('connections.checking')}</Copy>
             ) : !available ? (
-              <Copy muted>
-                Open your hosted MedKit Web address to connect. This copy keeps
-                records on this device.
-              </Copy>
+              <Copy muted>{tr('connections.openHosted')}</Copy>
             ) : mode === 'demo' ? (
-              <Notice>
-                Return to your own records in Settings before connecting.
-              </Notice>
+              <Notice>{tr('connections.leaveSample')}</Notice>
             ) : (
               <View style={{ gap: 18 }}>
-                <Copy muted>
-                  Sign in to use the same records in MedKit and authorized AI
-                  clients. Connected records are stored on this server. Changes
-                  require an internet connection.
-                </Copy>
+                <Copy muted>{tr('connections.signInDetail')}</Copy>
                 {githubAvailable && (
                   <>
                     <Button
-                      label="Sign in with GitHub"
+                      label={tr('common.signInWithGitHub')}
                       disabled={working}
                       onPress={() =>
                         void action(() =>
@@ -206,36 +212,35 @@ export function ConnectionsScreen() {
                       }
                     />
                     <Copy muted size={13}>
-                      Open the same connected space on another device. GitHub
-                      sign-in keeps this device’s local records separate.
+                      {tr('connections.otherDevice')}
                     </Copy>
                     <Copy muted size={13}>
-                      Or use your backup access key below.
+                      {tr('connections.backupKey')}
                     </Copy>
                   </>
                 )}
                 <Field
-                  label="Access key"
+                  label={tr('common.accessKey')}
                   value={key}
                   onChange={setKey}
                   secure
                 />
                 <Choice
-                  label="Local records"
+                  label={tr('connections.localRecords')}
                   value={upload}
                   onChange={setUpload}
                   options={[
-                    { value: 'no', label: 'Keep separate' },
-                    { value: 'yes', label: 'Upload to an empty space' },
+                    { value: 'no', label: tr('connections.keepSeparate') },
+                    { value: 'yes', label: tr('connections.upload') },
                   ]}
                 />
                 <Copy muted size={13}>
                   {upload === 'yes'
-                    ? 'Connecting will upload your local medicines, doses, health history, and safety context. Local originals remain on this device. An existing connected space cannot be overwritten.'
-                    : 'Connecting opens server records. It does not upload or merge this device’s existing records.'}
+                    ? tr('connections.uploadDetail')
+                    : tr('connections.noUploadDetail')}
                 </Copy>
                 <Button
-                  label="Connect"
+                  label={tr('connections.connect')}
                   disabled={working || !key}
                   onPress={() =>
                     void action(async () => {
@@ -250,30 +255,37 @@ export function ConnectionsScreen() {
         ) : (
           <>
             <Panel>
-              <SectionTitle title="Pending changes">
+              <SectionTitle title={tr('connections.pendingTitle')}>
                 <Button
-                  label="Refresh"
+                  label={tr('common.refresh')}
                   small
                   kind="quiet"
                   onPress={() => void load()}
                 />
               </SectionTitle>
               <Copy muted size={14}>
-                Changes an assistant sends for review wait here. Check the exact
-                details before saving. Nothing is recorded until you confirm.
+                {tr('connections.pendingDetail')}
               </Copy>
               {pending.length === 0 && (
-                <Copy style={{ marginTop: 20 }}>No changes to review.</Copy>
+                <Copy style={{ marginTop: 20 }}>
+                  {tr('connections.noPending')}
+                </Copy>
               )}
               {pending.map((review) => (
                 <View key={review.id} style={{ marginTop: 22, gap: 10 }}>
                   <Copy weight="medium">{review.title}</Copy>
                   <Copy muted size={13}>
-                    {review.clientName} · Expires{' '}
-                    {new Date(review.expiresAt).toLocaleTimeString()}
+                    {review.clientName} ·{' '}
+                    {tr('connections.expires', {
+                      time: dateTime(review.expiresAt, {
+                        hour: 'numeric',
+                        minute: 'numeric',
+                        second: 'numeric',
+                      }),
+                    })}
                   </Copy>
                   <Button
-                    label="Review change"
+                    label={tr('connections.reviewChange')}
                     kind="secondary"
                     onPress={() => setSelected(review)}
                   />
@@ -290,38 +302,29 @@ export function ConnectionsScreen() {
                 .slice(0, 5)
                 .map((r) => (
                   <Copy key={r.id} muted size={13} style={{ marginTop: 14 }}>
-                    {r.title} ·{' '}
-                    {
-                      {
-                        pending: 'Pending',
-                        applied: 'Saved',
-                        rejected: 'Rejected',
-                        expired: 'Expired',
-                        stale: 'Needs a new review',
-                        undone: 'Undone',
-                      }[r.status]
-                    }
+                    {r.title} · {tr(`connections.status_${r.status}`)}
                   </Copy>
                 ))}
             </Panel>
             <Panel>
-              <SectionTitle title="Saved by assistants" />
+              <SectionTitle title={tr('connections.savedTitle')} />
               <Copy muted size={14}>
-                New medicines, stock, actual doses and stock adjustments that
-                you confirmed in an assistant’s chat. Undo keeps the entry in
-                history and archives, discards or corrects it.
+                {tr('connections.savedDetail')}
               </Copy>
               {aiWrites && (
                 <View style={{ marginTop: 16 }}>
                   <Choice
-                    label="When an assistant adds records"
+                    label={tr('connections.whenAdding')}
                     value={aiWrites.directSave ? 'direct' : 'review'}
                     options={[
                       {
                         value: 'direct',
-                        label: 'Save after I confirm in the chat',
+                        label: tr('connections.saveDirectly'),
                       },
-                      { value: 'review', label: 'Wait for my review here' },
+                      {
+                        value: 'review',
+                        label: tr('connections.waitForReview'),
+                      },
                     ]}
                     onChange={(value) =>
                       void action(async () => {
@@ -338,7 +341,9 @@ export function ConnectionsScreen() {
                 </View>
               )}
               {savedDirectly.length === 0 && (
-                <Copy style={{ marginTop: 20 }}>Nothing saved yet.</Copy>
+                <Copy style={{ marginTop: 20 }}>
+                  {tr('connections.nothingSaved')}
+                </Copy>
               )}
               {savedDirectly.map((r) => (
                 <View key={r.id} style={{ marginTop: 22, gap: 10 }}>
@@ -348,13 +353,15 @@ export function ConnectionsScreen() {
                   </Copy>
                   <Copy muted size={13}>
                     {r.clientName} ·{' '}
-                    {new Date(r.createdAt).toLocaleString(undefined, {
+                    {dateTime(r.createdAt, {
                       month: 'short',
                       day: 'numeric',
                       hour: 'numeric',
                       minute: '2-digit',
                     })}
-                    {r.status === 'undone' ? ' · Undone' : ''}
+                    {r.status === 'undone'
+                      ? ` · ${tr('connections.status_undone')}`
+                      : ''}
                   </Copy>
                   {openSaved === r.id && (
                     <View style={{ gap: 8 }}>
@@ -363,14 +370,21 @@ export function ConnectionsScreen() {
                       </Copy>
                       {r.details.map((detail, index) => (
                         <Copy key={index} size={13}>
-                          {detail.label}: {detailValue(detail.value)}
+                          {tr('common.labelValue', {
+                            label: detail.label,
+                            value: detailValue(detail.value, dateTime),
+                          })}
                         </Copy>
                       ))}
                     </View>
                   )}
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <Button
-                      label={openSaved === r.id ? 'Hide details' : 'Details'}
+                      label={
+                        openSaved === r.id
+                          ? tr('connections.hideDetails')
+                          : tr('connections.details')
+                      }
                       kind="quiet"
                       small
                       onPress={() =>
@@ -379,7 +393,7 @@ export function ConnectionsScreen() {
                     />
                     {r.status === 'applied' && (
                       <Button
-                        label="Undo"
+                        label={tr('connections.undo')}
                         kind="quiet"
                         small
                         disabled={working}
@@ -388,7 +402,9 @@ export function ConnectionsScreen() {
                             await connectionRequest(`reviews/${r.id}/undo`, {});
                             await refresh();
                             await load();
-                            setMessage(`Undone: ${r.title}.`);
+                            setNotice(
+                              message('connections.undone', { title: r.title }),
+                            );
                           })
                         }
                       />
@@ -398,7 +414,9 @@ export function ConnectionsScreen() {
               ))}
               {!showAllSaved && allSavedDirectly.length > 10 && (
                 <Button
-                  label={`Show all ${allSavedDirectly.length}`}
+                  label={tr('connections.showAll', {
+                    count: allSavedDirectly.length,
+                  })}
                   kind="quiet"
                   small
                   onPress={() => setShowAllSaved(true)}
@@ -406,39 +424,27 @@ export function ConnectionsScreen() {
               )}
             </Panel>
             <Panel>
-              <SectionTitle title="Authorized clients" />
+              <SectionTitle title={tr('connections.clientsTitle')} />
               {connections.length === 0 && (
-                <Copy muted>
-                  No clients are connected. Add this server’s /mcp address in
-                  your AI client, then authorize access.
-                </Copy>
+                <Copy muted>{tr('connections.noClients')}</Copy>
               )}
               {connections.map((c) => (
                 <View key={c.id} style={{ gap: 10, marginBottom: 20 }}>
                   <Copy weight="medium">{c.clientName}</Copy>
                   <Copy muted size={13}>
                     {c.scopes.includes('records:write')
-                      ? 'Can read permitted records and add or correct records'
-                      : 'Can read permitted records'}{' '}
-                    · Ends {new Date(c.expiresAt).toLocaleDateString()} if
-                    unused
+                      ? tr('connections.canWrite')
+                      : tr('connections.canRead')}{' '}
+                    ·{' '}
+                    {tr('connections.endsUnused', {
+                      date: format(new Date(c.expiresAt), {}),
+                    })}
                   </Copy>
                   <Copy muted size={12}>
-                    {c.scopes
-                      .map(
-                        (s) =>
-                          ({
-                            'cabinet:read': 'Cabinet',
-                            'medication:read': 'Medication',
-                            'history:read': 'History',
-                            'safety:read': 'Safety context',
-                            'records:write': 'Change requests',
-                          })[s],
-                      )
-                      .join(' · ')}
+                    {c.scopes.map((s) => tr(scopeNames[s])).join(' · ')}
                   </Copy>
                   <Button
-                    label="Revoke access"
+                    label={tr('common.revokeAccess')}
                     kind="danger"
                     small
                     disabled={working}
@@ -449,9 +455,7 @@ export function ConnectionsScreen() {
                           {},
                         );
                         await load();
-                        setMessage(
-                          'Access revoked. Previously returned copies remain with the client.',
-                        );
+                        setNotice(message('connections.accessRevoked'));
                       })
                     }
                   />
@@ -459,9 +463,9 @@ export function ConnectionsScreen() {
               ))}
             </Panel>
             <Panel>
-              <SectionTitle title="This device">
+              <SectionTitle title={tr('connections.thisDevice')}>
                 <Button
-                  label="Reconnect"
+                  label={tr('connections.reconnect')}
                   kind="quiet"
                   small
                   onPress={() => {
@@ -471,13 +475,11 @@ export function ConnectionsScreen() {
                 />
               </SectionTitle>
               <Copy muted size={14}>
-                Sign out to remove this device’s downloaded copy and return to
-                local records. Server records and AI connections remain. Use
-                Settings to delete connected records and revoke all clients.
+                {tr('connections.signOutDetail')}
               </Copy>
               <View style={{ marginTop: 18 }}>
                 <Button
-                  label="Sign out"
+                  label={tr('connections.signOut')}
                   kind="secondary"
                   disabled={working}
                   onPress={() => void action(disconnect)}
@@ -489,8 +491,8 @@ export function ConnectionsScreen() {
       </View>
       {reconnecting && (
         <FormDialog
-          title="Reconnect your space"
-          submitLabel="Sign in"
+          title={tr('connections.reconnectTitle')}
+          submitLabel={tr('connections.signIn')}
           onClose={closeReconnect}
           onSubmit={async () => {
             await connect(key, false);
@@ -499,7 +501,7 @@ export function ConnectionsScreen() {
         >
           {githubAvailable && (
             <Button
-              label="Sign in with GitHub"
+              label={tr('common.signInWithGitHub')}
               onPress={() =>
                 void action(() =>
                   startGitHubSignIn(
@@ -511,51 +513,53 @@ export function ConnectionsScreen() {
               }
             />
           )}
-          <Field label="Access key" secure value={key} onChange={setKey} />
+          <Field
+            label={tr('common.accessKey')}
+            secure
+            value={key}
+            onChange={setKey}
+          />
         </FormDialog>
       )}
-      {selected && (
+      {opened && (
         <FormDialog
-          title={selected.title}
-          submitLabel="Confirm and save"
+          title={opened.title}
+          submitLabel={tr('connections.confirmSave')}
           onClose={() => setSelected(null)}
           onSubmit={async () => {
-            await connectionRequest(`reviews/${selected.id}`, {
+            await connectionRequest(`reviews/${opened.id}`, {
               approve: true,
             });
             await refresh();
             await load();
-            setMessage('Your confirmed change has been saved.');
+            setNotice(message('connections.changeSaved'));
           }}
         >
-          <Notice>
-            Confirm only what actually happened. Check the medicine, amount, and
-            time.
-          </Notice>
+          <Notice>{tr('connections.confirmNotice')}</Notice>
           <Copy muted size={13}>
-            Request from {selected.clientName}
+            {tr('connections.requestFrom', { client: opened.clientName })}
           </Copy>
-          <Copy>{selected.userStatement}</Copy>
-          {selected.details.map((detail, index) => (
+          <Copy>{opened.userStatement}</Copy>
+          {opened.details.map((detail, index) => (
             <View key={index} style={{ gap: 4 }}>
               <Copy muted size={12}>
                 {detail.label}
               </Copy>
-              <Copy>{detailValue(detail.value)}</Copy>
+              <Copy>{detailValue(detail.value, dateTime)}</Copy>
             </View>
           ))}
           <Button
-            label="Reject request"
+            label={tr('connections.reject')}
             kind="quiet"
             disabled={working}
             onPress={() =>
               void action(async () => {
-                await connectionRequest(`reviews/${selected.id}`, {
+                await connectionRequest(`reviews/${opened.id}`, {
                   approve: false,
                 });
                 setSelected(null);
                 await load();
-                setMessage('Request rejected. No medical record was changed.');
+                setNotice(message('connections.requestRejected'));
               })
             }
           />
@@ -566,9 +570,9 @@ export function ConnectionsScreen() {
 }
 
 /** Shows ISO timestamps in the reader's time zone and other values as given. */
-function detailValue(value: string) {
+function detailValue(value: string, dateTime: Localizer['dateTime']) {
   return /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value))
-    ? new Date(value).toLocaleString(undefined, {
+    ? dateTime(value, {
         year: 'numeric',
         month: 'short',
         day: 'numeric',

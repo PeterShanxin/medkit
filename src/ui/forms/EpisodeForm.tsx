@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { type Episode } from '../../domain/model';
 import { Choice, Copy, Field, FormDialog } from '../components';
 import { formatDateTimeInput, parseDateTimeInput } from '../format';
+import { useI18n } from '../language';
 import { useRecords, uuid } from '../store';
 
 export function EpisodeForm({ onClose }: { onClose(): void }) {
+  const { tr } = useI18n();
   const { run } = useRecords();
   const [title, setTitle] = useState('');
   const [symptom, setSymptom] = useState('');
@@ -13,8 +15,8 @@ export function EpisodeForm({ onClose }: { onClose(): void }) {
   const [notes, setNotes] = useState('');
   return (
     <FormDialog
-      title="Start a health episode"
-      submitLabel="Start episode"
+      title={tr('forms.episodeTitle')}
+      submitLabel={tr('forms.startEpisode')}
       onClose={onClose}
       onSubmit={async (edit) => {
         const id = uuid();
@@ -39,32 +41,32 @@ export function EpisodeForm({ onClose }: { onClose(): void }) {
       }}
     >
       <Field
-        label="Episode name"
+        label={tr('forms.episodeName')}
         value={title}
         onChange={setTitle}
-        placeholder="e.g. Feeling under the weather"
+        placeholder={tr('forms.episodeNamePlaceholder')}
       />
       <Field
-        label="Symptom"
+        label={tr('forms.symptom')}
         value={symptom}
         onChange={setSymptom}
-        placeholder="What are you experiencing?"
+        placeholder={tr('forms.symptomPlaceholder')}
       />
       <Severity value={severity} onChange={setSeverity} />
       <Field
-        label="Started (local time)"
+        label={tr('forms.startedAt')}
         value={onset}
         onChange={setOnset}
-        placeholder="YYYY-MM-DD HH:mm"
+        placeholder={tr('common.dateTimeFormat')}
       />
       <Field
-        label="Notes (optional)"
+        label={tr('forms.notesOptional')}
         value={notes}
         onChange={setNotes}
         multiline
       />
       <Copy muted size={13}>
-        Symptoms are your observations. They are not a confirmed diagnosis.
+        {tr('forms.symptomLimit')}
       </Copy>
     </FormDialog>
   );
@@ -77,14 +79,15 @@ function Severity({
   value: string;
   onChange(value: string): void;
 }) {
+  const { tr } = useI18n();
   return (
     <Choice
-      label="Severity"
+      label={tr('forms.severity')}
       value={value}
       onChange={onChange}
-      options={['mild', 'moderate', 'severe'].map((item) => ({
+      options={(['mild', 'moderate', 'severe'] as const).map((item) => ({
         value: item,
-        label: item[0]!.toUpperCase() + item.slice(1),
+        label: tr(`common.severity_${item}`),
       }))}
     />
   );
@@ -97,6 +100,7 @@ export function ObservationForm({
   episode: Episode;
   onClose(): void;
 }) {
+  const { tr } = useI18n();
   const { run } = useRecords();
   const [symptom, setSymptom] = useState('');
   const [severity, setSeverity] = useState('mild');
@@ -104,8 +108,8 @@ export function ObservationForm({
   const [notes, setNotes] = useState('');
   return (
     <FormDialog
-      title="Update symptoms"
-      submitLabel="Record observation"
+      title={tr('common.updateSymptoms')}
+      submitLabel={tr('forms.recordObservation')}
       onClose={onClose}
       onSubmit={(edit) =>
         run(
@@ -127,11 +131,15 @@ export function ObservationForm({
       }
     >
       <Copy weight="medium">{episode.title}</Copy>
-      <Field label="Symptom" value={symptom} onChange={setSymptom} />
-      <Severity value={severity} onChange={setSeverity} />
-      <Field label="Observed (local time)" value={at} onChange={setAt} />
       <Field
-        label="Progress or notes (optional)"
+        label={tr('forms.symptom')}
+        value={symptom}
+        onChange={setSymptom}
+      />
+      <Severity value={severity} onChange={setSeverity} />
+      <Field label={tr('forms.observedAt')} value={at} onChange={setAt} />
+      <Field
+        label={tr('forms.progressNotes')}
         value={notes}
         onChange={setNotes}
         multiline
@@ -147,6 +155,7 @@ export function ConsultationForm({
   episode: Episode;
   onClose(): void;
 }) {
+  const { tr } = useI18n();
   const { run } = useRecords();
   const [at, setAt] = useState(formatDateTimeInput());
   const [notes, setNotes] = useState('');
@@ -154,7 +163,7 @@ export function ConsultationForm({
   const [source, setSource] = useState('user-reported');
   return (
     <FormDialog
-      title="Record a consultation"
+      title={tr('forms.consultationTitle')}
       onClose={onClose}
       onSubmit={(edit) =>
         run(
@@ -177,26 +186,29 @@ export function ConsultationForm({
       }
     >
       <Copy>{episode.title}</Copy>
-      <Field label="Consultation (local time)" value={at} onChange={setAt} />
+      <Field label={tr('forms.consultationAt')} value={at} onChange={setAt} />
       <Field
-        label="Consultation and treatment notes"
+        label={tr('forms.consultationNotes')}
         value={notes}
         onChange={setNotes}
         multiline
       />
       <Field
-        label="Diagnosis (optional)"
+        label={tr('forms.diagnosis')}
         value={diagnosis}
         onChange={setDiagnosis}
       />
       {diagnosis && (
         <Choice
-          label="Diagnosis source"
+          label={tr('forms.diagnosisSource')}
           value={source}
           onChange={setSource}
           options={[
-            { value: 'user-reported', label: 'User reported' },
-            { value: 'clinician-confirmed', label: 'Clinician confirmed' },
+            { value: 'user-reported', label: tr('forms.userReported') },
+            {
+              value: 'clinician-confirmed',
+              label: tr('forms.clinicianConfirmed'),
+            },
           ]}
         />
       )}
@@ -211,13 +223,14 @@ export function ResolveForm({
   episode: Episode;
   onClose(): void;
 }) {
+  const { tr } = useI18n();
   const { run } = useRecords();
   const [at, setAt] = useState(formatDateTimeInput());
   return (
     <FormDialog
-      title="Mark recovered"
+      title={tr('common.markRecovered')}
       onClose={onClose}
-      submitLabel="Mark recovered"
+      submitLabel={tr('common.markRecovered')}
       onSubmit={(edit) =>
         run(
           [
@@ -232,11 +245,8 @@ export function ResolveForm({
       }
     >
       <Copy>{episode.title}</Copy>
-      <Field label="Recovery (local time)" value={at} onChange={setAt} />
-      <Copy muted>
-        Symptoms and dose records stay in your history. Medication plans stay as
-        recorded; recovery does not change treatment instructions.
-      </Copy>
+      <Field label={tr('forms.recoveryAt')} value={at} onChange={setAt} />
+      <Copy muted>{tr('forms.recoveryLimit')}</Copy>
     </FormDialog>
   );
 }

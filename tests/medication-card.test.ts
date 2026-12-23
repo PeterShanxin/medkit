@@ -5,6 +5,7 @@ import {
   medicationCard,
   medicationCardText,
 } from '../src/application/medication-card';
+import { english } from '../src/i18n';
 import { createDemo } from '../src/application/demo';
 import type { State } from '../src/domain/model';
 import { fixture, medicineInput, mutate, now } from './fixtures';
@@ -49,7 +50,7 @@ describe('medication card', () => {
       { name: 'Unused medicine' },
       [{ quantity: 6, expiresOn: '2027-01-01' }],
     );
-    const card = medicationCard(state, everything, now);
+    const card = medicationCard(state, everything, english, now);
     expect(takenNames(card)).toEqual(['Example medicine']);
     expect(card.taken!.days[0]!.doses[0]).toMatchObject({
       strengths: ['Paracetamol, 500 mg per tablet'],
@@ -102,9 +103,14 @@ describe('medication card', () => {
       reason: 'Recorded twice',
       returnStock: true,
     });
-    expect(takenNames(medicationCard(state, everything, now))).toEqual([]);
+    expect(takenNames(medicationCard(state, everything, english, now))).toEqual(
+      [],
+    );
     expect(
-      medicationCardText(medicationCard(state, everything, now)),
+      medicationCardText(
+        medicationCard(state, everything, english, now),
+        english,
+      ),
     ).toContain('No doses recorded in this period.');
   });
 
@@ -124,9 +130,12 @@ describe('medication card', () => {
       });
     }
     const amounts = (days: number) =>
-      medicationCard(state, { ...everything, days }, now).taken!.days.flatMap(
-        (day) => day.doses.map((item) => item.amount),
-      );
+      medicationCard(
+        state,
+        { ...everything, days },
+        english,
+        now,
+      ).taken!.days.flatMap((day) => day.doses.map((item) => item.amount));
     expect(amounts(7)).toEqual(['1 tablet', '7 tablets']);
     expect(amounts(30)).toEqual(['1 tablet', '7 tablets', '8 tablets']);
   });
@@ -147,14 +156,14 @@ describe('medication card', () => {
         { quantity: 1, expiresOn: null },
       ],
     );
-    const card = medicationCard(state, everything, now);
+    const card = medicationCard(state, everything, english, now);
     expect(card.home![0]).toMatchObject({
       strengths: ['Paracetamol, strength not recorded'],
       checked: false,
       amount: '5 tablets',
       warnings: ['4 tablets expired', 'Expiry not recorded for 1 tablet'],
     });
-    expect(medicationCardText(card)).toContain('Unverified:');
+    expect(medicationCardText(card, english)).toContain('Unverified:');
   });
 
   it('leaves out empty and archived stock but keeps an unknown quantity', () => {
@@ -169,7 +178,7 @@ describe('medication card', () => {
     ]));
     ({ state } = addMedicine(state, { name: 'No batch' }, []));
     expect(
-      medicationCard(state, everything, now).home!.map((item) => [
+      medicationCard(state, everything, english, now).home!.map((item) => [
         item.name,
         item.amount,
       ]),
@@ -177,14 +186,19 @@ describe('medication card', () => {
   });
 
   it('includes only the chosen sections and marks sample data', () => {
-    const state = createDemo(randomUUID, now);
-    const home = medicationCard(state, { ...everything, taken: false }, now);
+    const state = createDemo(randomUUID, english, now);
+    const home = medicationCard(
+      state,
+      { ...everything, taken: false },
+      english,
+      now,
+    );
     expect(home.taken).toBeNull();
-    const text = medicationCardText(home);
+    const text = medicationCardText(home, english);
     expect(text).toContain('SAMPLE DATA');
     expect(text).not.toContain('TAKEN');
     expect(
-      medicationCard(state, { ...everything, home: false }, now).home,
+      medicationCard(state, { ...everything, home: false }, english, now).home,
     ).toBeNull();
   });
 });
@@ -193,7 +207,7 @@ describe('image PDF', () => {
   it('writes an offset table that points at every object', () => {
     const jpeg = new Uint8Array([0xff, 0xd8, 0x0a, 0xff, 0xd9]);
     const page = { jpeg, pixelWidth: 3, pixelHeight: 6, width: 1, height: 2 };
-    const file = Buffer.from(imagePdf([page, page], 'Card (test)')).toString(
+    const file = Buffer.from(imagePdf([page, page], '用药卡 (A)')).toString(
       'latin1',
     );
     const start = Number(/startxref\n(\d+)\n%%EOF/.exec(file)![1]);
@@ -206,6 +220,6 @@ describe('image PDF', () => {
       ),
     );
     expect(file).toContain('/Count 2');
-    expect(file).toContain('/Title (Card  test )');
+    expect(file).toContain('/Title <feff7528836f53610020002800410029>');
   });
 });

@@ -1,0 +1,32 @@
+/** The sample cabinet. Every value is made up. */
+export const demo = {
+  paracetamol: 'Paracetamol',
+  paracetamolGeneric: '对乙酰氨基酚',
+  paracetamolIngredient: 'Paracetamol',
+  cetirizine: 'Cetirizine',
+  cetirizineGeneric: '西替利嗪',
+  cetirizineIngredient: 'Cetirizine',
+  saline: 'Saline nasal spray',
+  salineGeneric: 'Sodium chloride',
+  salineIngredient: 'Sodium chloride',
+  ibuprofen: 'Ibuprofen',
+  ibuprofenGeneric: '布洛芬',
+  ibuprofenIngredient: 'Ibuprofen',
+  tablet: 'Tablet',
+  nasalSpray: 'Nasal spray',
+  medicineNotes: 'Synthetic example. Not a treatment instruction.',
+  bedroomDrawer: 'Bedroom drawer',
+  travelPouch: 'Travel pouch',
+  bathroomShelf: 'Bathroom shelf',
+  oldEpisode: 'Spring headache',
+  oldEpisodeNotes: 'Synthetic historical episode.',
+  headache: 'Headache',
+  episode: 'Feeling under the weather',
+  episodeNotes:
+    'Resting at home. User-reported symptoms, no confirmed diagnosis.',
+  soreThroat: 'Sore throat',
+  better: 'Feeling a little better today.',
+  instructions:
+    'Example plan only. Follow your own label or clinician’s instructions.',
+  doseNotes: 'Synthetic dose record.',
+} as const;

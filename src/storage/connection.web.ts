@@ -1,3 +1,4 @@
+import { userError } from '../i18n';
 import { z } from 'zod';
 import { idSchema } from '../domain/model';
 import { ConnectedService, connectionRequest } from './connected-client';
@@ -40,9 +41,7 @@ export async function restoreConnection() {
       notify();
     } catch {
       if (url.searchParams.get('signin') === 'github')
-        throw new Error(
-          'GitHub sign-in could not be opened. Try signing in again.',
-        );
+        throw userError('error.githubNotOpened');
     }
   }
   return id
@@ -58,7 +57,7 @@ export async function startGitHubSignIn(returnTo = '/connections') {
     url.origin !== 'https://github.com' ||
     url.pathname !== '/login/oauth/authorize'
   )
-    throw new Error('The sign-in address is invalid.');
+    throw userError('error.signInAddress');
   window.location.assign(url.href);
 }
 export async function signInConnection(key: string, snapshot?: string) {

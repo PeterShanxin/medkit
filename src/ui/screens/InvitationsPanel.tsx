@@ -7,6 +7,7 @@ import {
   memberSummarySchema,
   type MemberSummary,
 } from '../../application/connected/members';
+import { errorMessage, message, type Message } from '../../i18n';
 import { connectionRequest as request } from '../../storage/connected-client';
 import {
   Button,
@@ -17,9 +18,11 @@ import {
   Panel,
   SectionTitle,
 } from '../components';
+import { useI18n } from '../language';
 import { useRecords } from '../store';
 
 export function InvitationsPanel() {
+  const { tr, say } = useI18n();
   const { state, connected, mode } = useRecords();
   const subject = connected ? state?.profile.id : undefined;
   const connectionRequest = useCallback(
@@ -34,8 +37,8 @@ export function InvitationsPanel() {
   > | null>(null);
   const [revoking, setRevoking] = useState<MemberSummary | null>(null);
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const [error, setError] = useState<Message | null>(null);
+  const [notice, setNotice] = useState<Message | null>(null);
   async function loadMembers() {
     setMembers(
       z.array(memberSummarySchema).parse(await connectionRequest('members')),
@@ -49,7 +52,7 @@ export function InvitationsPanel() {
     setCandidate(null);
     setRevoking(null);
     setUsername('');
-    setMessage('');
+    setNotice(null);
     if (connected)
       void connectionRequest('access')
         .then(async (value) => {
@@ -65,12 +68,12 @@ export function InvitationsPanel() {
   }, [connected, connectionRequest]);
   async function action(fn: () => Promise<void>) {
     setWorking(true);
-    setError('');
-    setMessage('');
+    setError(null);
+    setNotice(null);
     try {
       await fn();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Try again.');
+      setError(errorMessage(cause, 'settings.tryAgain'));
     } finally {
       setWorking(false);
     }
@@ -78,18 +81,14 @@ export function InvitationsPanel() {
   if (!canInvite || mode !== 'personal') return null;
   return (
     <>
-      {error && <Notice danger>{error}</Notice>}
-      {message && <Notice>{message}</Notice>}
+      {error && <Notice danger>{say(error)}</Notice>}
+      {notice && <Notice>{say(notice)}</Notice>}
       <Panel>
-        <SectionTitle title="Invite people" />
+        <SectionTitle title={tr('settings.inviteTitle')} />
         <View style={{ gap: 16 }}>
-          <Copy muted>
-            Invite a GitHub user to create their own private MedKit space. This
-            does not share your cabinet or give them invitation-management
-            access.
-          </Copy>
+          <Copy muted>{tr('settings.inviteDetail')}</Copy>
           <Field
-            label="GitHub username"
+            label={tr('settings.inviteUsername')}
             value={username}
             onChange={(value) => {
               setUsername(value);
@@ -97,7 +96,7 @@ export function InvitationsPanel() {
             }}
           />
           <Button
-            label="Find GitHub user"
+            label={tr('settings.inviteFind')}
             disabled={working || !username.trim()}
             onPress={() =>
               void action(async () =>
@@ -118,10 +117,12 @@ export function InvitationsPanel() {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <Copy>Check GitHub profile: {candidate.login} ↗</Copy>
+                <Copy>
+                  {tr('settings.inviteProfile', { login: candidate.login })}
+                </Copy>
               </Link>
               <Button
-                label={`Invite ${candidate.login}`}
+                label={tr('settings.inviteUser', { login: candidate.login })}
                 disabled={working}
                 onPress={() =>
                   void action(async () => {
@@ -129,28 +130,23 @@ export function InvitationsPanel() {
                     setCandidate(null);
                     setUsername('');
                     await loadMembers();
-                    setMessage(
-                      'Invitation enabled. Share this MedKit website with the person and ask them to sign in with their GitHub account. No message has been sent.',
-                    );
+                    setNotice(message('settings.invited'));
                   })
                 }
               />
             </View>
           )}
-          {members.length === 0 && <Copy muted>No invitations yet.</Copy>}
+          {members.length === 0 && (
+            <Copy muted>{tr('settings.inviteNone')}</Copy>
+          )}
           {members.map((member) => (
             <View key={member.githubId} style={{ gap: 8 }}>
               <Copy>
-                {member.login} ·{' '}
-                {member.status === 'invited'
-                  ? 'Waiting for first sign-in'
-                  : member.status === 'active'
-                    ? 'Joined'
-                    : 'Access revoked'}
+                {member.login} · {tr(`settings.member_${member.status}`)}
               </Copy>
               {member.status !== 'revoked' && (
                 <Button
-                  label={`Revoke ${member.login}`}
+                  label={tr('settings.revokeUser', { login: member.login })}
                   kind="danger"
                   small
                   disabled={working}
@@ -160,33 +156,23 @@ export function InvitationsPanel() {
             </View>
           ))}
           <Copy muted size={13}>
-            You can manage access here, but cannot open another person's health
-            records through this interface. The hosting operator still controls
-            the underlying database. Re-inviting a revoked person restores their
-            existing space.
+            {tr('settings.inviteLimits')}
           </Copy>
         </View>
       </Panel>
       {revoking && (
         <FormDialog
-          title={`Revoke ${revoking.login}?`}
-          submitLabel="Revoke access"
+          title={tr('settings.revokeQuestion', { login: revoking.login })}
+          submitLabel={tr('common.revokeAccess')}
           destructive
           onClose={() => setRevoking(null)}
           onSubmit={async () => {
             await connectionRequest(`members/${revoking.githubId}/revoke`, {});
             await loadMembers();
-            setMessage(
-              'Access revoked. Existing browser sessions and AI connections have ended.',
-            );
+            setNotice(message('settings.revoked'));
           }}
         >
-          <Copy>
-            This prevents sign-in, ends this person's browser sessions and AI
-            access, and rejects pending changes. Their server records are
-            retained. Previously downloaded or shared copies remain outside
-            MedKit's control.
-          </Copy>
+          <Copy>{tr('settings.revokeDetail')}</Copy>
         </FormDialog>
       )}
     </>

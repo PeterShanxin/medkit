@@ -1,17 +1,11 @@
-export function shortDate(value: string): string {
-  const date =
-    value.length === 10 ? new Date(`${value}T12:00:00`) : new Date(value);
-  return date.toLocaleDateString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-export function timeLabel(value: string): string {
-  return new Date(value).toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+import { userError } from '../i18n';
+
+/** Splits a typed list. Chinese keyboards enter ， and 、 instead of a comma. */
+export function splitList(value: string): string[] {
+  return value
+    .split(/[,，、]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 export function formatDateTimeInput(date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -19,10 +13,10 @@ export function formatDateTimeInput(date = new Date()): string {
 }
 export function parseDateTimeInput(value: string): string {
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(value))
-    throw new Error('Enter local time as YYYY-MM-DD HH:mm.');
+    throw userError('error.dateTimeFormat');
   const date = new Date(value.replace(' ', 'T'));
   if (Number.isNaN(date.getTime()) || formatDateTimeInput(date) !== value)
-    throw new Error('Enter a valid local date and time.');
+    throw userError('error.dateTimeInvalid');
   return date.toISOString();
 }
 export function tryDateTime(value: string): string | null {

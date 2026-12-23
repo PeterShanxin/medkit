@@ -15,19 +15,21 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Copy, LoadingRecords, Notice } from './components';
+import type { MessageKey } from '../i18n';
+import { useI18n } from './language';
 import { useRecords } from './store';
 import { useTheme } from './theme';
 
 const navigation: {
   href: '/' | '/cabinet' | '/plans' | '/history' | '/advisor';
-  label: string;
+  label: Extract<MessageKey, `shell.${string}`>;
   icon: LucideIcon;
 }[] = [
-  { href: '/', label: 'Today', icon: House },
-  { href: '/cabinet', label: 'Cabinet', icon: LayoutGrid },
-  { href: '/plans', label: 'Plans', icon: CalendarDays },
-  { href: '/history', label: 'History', icon: Activity },
-  { href: '/advisor', label: 'Advisor', icon: Stethoscope },
+  { href: '/', label: 'shell.today', icon: House },
+  { href: '/cabinet', label: 'shell.cabinet', icon: LayoutGrid },
+  { href: '/plans', label: 'shell.plans', icon: CalendarDays },
+  { href: '/history', label: 'shell.history', icon: Activity },
+  { href: '/advisor', label: 'shell.advisor', icon: Stethoscope },
 ];
 
 function Brand() {
@@ -72,7 +74,8 @@ function Brand() {
 
 export function Shell({ children }: React.PropsWithChildren) {
   const t = useTheme();
-  const { state, mode, setMode, error, refresh, connected, signInRequired } =
+  const { tr, say, format } = useI18n();
+  const { state, mode, setMode, problem, refresh, connected, signInRequired } =
     useRecords();
   const router = useRouter();
   const pathname = usePathname();
@@ -128,7 +131,7 @@ export function Shell({ children }: React.PropsWithChildren) {
                     weight={pathname === href ? 'bold' : 'regular'}
                     size={14}
                   >
-                    {label}
+                    {tr(label)}
                   </Copy>
                 </Pressable>
               </Link>
@@ -138,10 +141,10 @@ export function Shell({ children }: React.PropsWithChildren) {
           <View style={{ gap: 16, marginHorizontal: 12, paddingBottom: 25 }}>
             <View style={{ width: 32, height: 1, backgroundColor: t.line }} />
             <Copy weight="display" size={20}>
-              A little care, every day.
+              {tr('shell.motto')}
             </Copy>
             <Copy size={12} muted>
-              Your records. Your space.
+              {tr('shell.mottoDetail')}
             </Copy>
           </View>
           <Link href="/settings" asChild>
@@ -155,7 +158,7 @@ export function Shell({ children }: React.PropsWithChildren) {
               }}
             >
               <Settings2 size={18} color={t.muted} />
-              <Copy size={14}>Settings</Copy>
+              <Copy size={14}>{tr('common.settings')}</Copy>
             </Pressable>
           </Link>
         </View>
@@ -174,7 +177,7 @@ export function Shell({ children }: React.PropsWithChildren) {
           <Brand />
           <Link href="/settings" asChild>
             <Pressable
-              accessibilityLabel="Settings"
+              accessibilityLabel={tr('common.settings')}
               accessibilityRole="link"
               style={{ padding: 12 }}
             >
@@ -204,7 +207,7 @@ export function Shell({ children }: React.PropsWithChildren) {
             }}
           >
             <Copy size={12} muted>
-              {new Date().toLocaleDateString(undefined, {
+              {format(new Date(), {
                 weekday: 'long',
                 day: 'numeric',
                 month: 'long',
@@ -215,7 +218,7 @@ export function Shell({ children }: React.PropsWithChildren) {
             >
               <ShieldCheck size={14} color={t.muted} />
               <Copy size={11} muted>
-                {connected ? 'Connected space' : 'On this device'}
+                {tr(connected ? 'shell.connectedSpace' : 'shell.onThisDevice')}
               </Copy>
             </View>
           </View>
@@ -233,29 +236,29 @@ export function Shell({ children }: React.PropsWithChildren) {
               }}
             >
               <Copy size={12} style={{ color: t.warning, flex: 1 }}>
-                Sample data · Separate from your records
+                {tr('shell.sampleBanner')}
               </Copy>
               <Button
-                label="Exit demo"
+                label={tr('shell.exitDemo')}
                 small
                 kind="quiet"
                 onPress={() => setMode('personal')}
               />
             </View>
           )}
-          {error && (
+          {!!problem.length && (
             <View style={{ marginBottom: 20 }}>
               <Notice
                 action={
                   signInRequired ? (
                     <Button
-                      label="Sign in again"
+                      label={tr('shell.signInAgain')}
                       small
                       onPress={() => router.push('/connections?reconnect=1')}
                     />
                   ) : (
                     <Button
-                      label="Refresh records"
+                      label={tr('shell.refreshRecords')}
                       kind="secondary"
                       small
                       onPress={() => void refresh()}
@@ -263,7 +266,7 @@ export function Shell({ children }: React.PropsWithChildren) {
                   )
                 }
               >
-                {error}
+                {say(problem)}
               </Notice>
             </View>
           )}
@@ -273,7 +276,7 @@ export function Shell({ children }: React.PropsWithChildren) {
                 accessibilityRole="link"
                 style={{ paddingVertical: 12, marginBottom: 12 }}
               >
-                <Copy size={14}>Connections & pending changes →</Copy>
+                <Copy size={14}>{tr('shell.connectionsLink')}</Copy>
               </Pressable>
             </Link>
           )}
@@ -290,7 +293,7 @@ export function Shell({ children }: React.PropsWithChildren) {
             }}
           >
             <Copy size={11} muted>
-              Made for your peace of mind.
+              {tr('shell.footer')}
             </Copy>
             <Link href="/settings" asChild>
               <Pressable
@@ -303,7 +306,7 @@ export function Shell({ children }: React.PropsWithChildren) {
                 }}
               >
                 <Copy size={11} muted>
-                  Your data & privacy
+                  {tr('shell.privacy')}
                 </Copy>
                 <ArrowUpRight size={12} color={t.muted} />
               </Pressable>
@@ -326,7 +329,7 @@ export function Shell({ children }: React.PropsWithChildren) {
             <Link key={href} href={href} asChild>
               <Pressable
                 accessibilityRole="link"
-                accessibilityLabel={label}
+                accessibilityLabel={tr(label)}
                 accessibilityState={{ selected: pathname === href }}
                 style={{
                   flex: 1,
@@ -342,7 +345,7 @@ export function Shell({ children }: React.PropsWithChildren) {
                   strokeWidth={pathname === href ? 2.2 : 1.6}
                 />
                 <Copy size={10} weight={pathname === href ? 'bold' : 'regular'}>
-                  {label}
+                  {tr(label)}
                 </Copy>
               </Pressable>
             </Link>

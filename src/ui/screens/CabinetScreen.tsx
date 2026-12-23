@@ -12,25 +12,29 @@ import {
 import { medicineStock, searchMedicines } from '../../application/queries';
 import { Button, Copy, Empty } from '../components';
 import { MedicineForm } from '../forms/MedicineForm';
+import { useI18n } from '../language';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
 import { fonts, useTheme } from '../theme';
 
+type Filter = 'all' | 'available' | 'lowStock' | 'expired' | 'archived';
+
 export function CabinetScreen() {
   const { state } = useRecords();
   const t = useTheme();
+  const { tr, quantity } = useI18n();
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('All');
+  const [filter, setFilter] = useState<Filter>('all');
   const [adding, setAdding] = useState(false);
   if (!state) return null;
-  const medicines = searchMedicines(state, query, filter === 'Archived').filter(
+  const medicines = searchMedicines(state, query, filter === 'archived').filter(
     (medicine) => {
       const stock = medicineStock(state, medicine.id);
-      if (filter === 'Archived') return medicine.archived;
+      if (filter === 'archived') return medicine.archived;
       if (medicine.archived) return false;
-      if (filter === 'Available') return stock.available > 0;
-      if (filter === 'Expired') return stock.expired > 0;
-      if (filter === 'Low stock')
+      if (filter === 'available') return stock.available > 0;
+      if (filter === 'expired') return stock.expired > 0;
+      if (filter === 'lowStock')
         return state.batches.some(
           (batch) =>
             batch.medicineId === medicine.id &&
@@ -40,15 +44,25 @@ export function CabinetScreen() {
       return true;
     },
   );
+  const filters: { id: Filter; label: string }[] = [
+    { id: 'all', label: tr('cabinet.all') },
+    { id: 'available', label: tr('cabinet.available') },
+    { id: 'lowStock', label: tr('common.lowStock') },
+    { id: 'expired', label: tr('common.expired') },
+    { id: 'archived', label: tr('common.archived') },
+  ];
   const columns = t.width >= 1450 ? 3 : t.width >= 700 ? 2 : 1;
   return (
     <>
       <PageHeading
-        title="Medicine cabinet"
-        description={`${state.medicines.filter((item) => !item.archived).length} medicines · ${state.batches.filter((item) => !item.discarded).length} batches`}
+        title={tr('cabinet.title')}
+        description={tr('cabinet.count', {
+          medicines: state.medicines.filter((item) => !item.archived).length,
+          batches: state.batches.filter((item) => !item.discarded).length,
+        })}
       >
         <Button
-          label="Add medicine"
+          label={tr('common.addMedicine')}
           icon={Plus}
           onPress={() => setAdding(true)}
         />
@@ -66,8 +80,8 @@ export function CabinetScreen() {
       >
         <Search size={19} color={t.muted} />
         <TextInput
-          accessibilityLabel="Search medicines"
-          placeholder="Search names or ingredients"
+          accessibilityLabel={tr('cabinet.search')}
+          placeholder={tr('cabinet.searchPlaceholder')}
           placeholderTextColor={t.muted}
           value={query}
           onChangeText={setQuery}
@@ -88,31 +102,29 @@ export function CabinetScreen() {
           marginBottom: 26,
         }}
       >
-        {['All', 'Available', 'Low stock', 'Expired', 'Archived'].map(
-          (name) => (
-            <Pressable
-              key={name}
-              accessibilityRole="button"
-              accessibilityState={{ selected: filter === name }}
-              onPress={() => setFilter(name)}
-              style={{
-                paddingHorizontal: 17,
-                minHeight: 44,
-                borderRadius: 22,
-                justifyContent: 'center',
-                backgroundColor: filter === name ? t.accent : 'transparent',
-              }}
+        {filters.map(({ id, label }) => (
+          <Pressable
+            key={id}
+            accessibilityRole="button"
+            accessibilityState={{ selected: filter === id }}
+            onPress={() => setFilter(id)}
+            style={{
+              paddingHorizontal: 17,
+              minHeight: 44,
+              borderRadius: 22,
+              justifyContent: 'center',
+              backgroundColor: filter === id ? t.accent : 'transparent',
+            }}
+          >
+            <Copy
+              size={13}
+              weight={filter === id ? 'medium' : 'regular'}
+              style={{ color: filter === id ? t.onAccent : t.muted }}
             >
-              <Copy
-                size={13}
-                weight={filter === name ? 'medium' : 'regular'}
-                style={{ color: filter === name ? t.onAccent : t.muted }}
-              >
-                {name}
-              </Copy>
-            </Pressable>
-          ),
-        )}
+              {label}
+            </Copy>
+          </Pressable>
+        ))}
       </View>
       {medicines.length ? (
         <View
@@ -141,7 +153,9 @@ export function CabinetScreen() {
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Open ${medicine.name}`}
+                  accessibilityLabel={tr('cabinet.open', {
+                    medicine: medicine.name,
+                  })}
                   onPress={() =>
                     router.push({
                       pathname: '/medicine/[id]',
@@ -185,10 +199,23 @@ export function CabinetScreen() {
                     {medicine.name}
                   </Copy>
                   <Copy muted size={12} style={{ marginTop: 5 }}>
-                    {ingredient
-                      ? `${ingredient.amount ?? '?'} ${ingredient.unit} / ${ingredient.per} ${medicine.unit}${medicine.ingredients.length > 1 ? ` · ${medicine.ingredients.length} ingredients` : ''}`
-                      : 'Ingredients not recorded'}{' '}
-                    · {medicine.form}
+                    {[
+                      ingredient
+                        ? tr('cabinet.strength', {
+                            amount: ingredient.amount ?? '?',
+                            unit: ingredient.unit,
+                            per: quantity(ingredient.per, medicine.unit),
+                          })
+                        : tr('common.ingredientsNotRecorded'),
+                      ...(medicine.ingredients.length > 1
+                        ? [
+                            tr('cabinet.ingredientCount', {
+                              count: medicine.ingredients.length,
+                            }),
+                          ]
+                        : []),
+                      medicine.form,
+                    ].join(' · ')}
                   </Copy>
                   <View
                     style={{
@@ -200,7 +227,7 @@ export function CabinetScreen() {
                     }}
                   >
                     <Copy size={14} weight="medium">
-                      {stock.total} {medicine.unit}
+                      {quantity(stock.total, medicine.unit)}
                     </Copy>
                     <Copy
                       size={11}
@@ -215,16 +242,16 @@ export function CabinetScreen() {
                       }}
                     >
                       {medicine.archived
-                        ? 'Archived'
+                        ? tr('common.archived')
                         : stock.expired
-                          ? 'Expired stock'
+                          ? tr('cabinet.expiredStock')
                           : stock.unknownExpiry
-                            ? 'Check expiry'
+                            ? tr('cabinet.checkExpiry')
                             : stock.total === 0
-                              ? 'Out of stock'
+                              ? tr('cabinet.outOfStock')
                               : lowStock
-                                ? 'Low stock'
-                                : 'In cabinet'}
+                                ? tr('common.lowStock')
+                                : tr('common.inCabinet')}
                     </Copy>
                   </View>
                 </Pressable>
@@ -235,18 +262,18 @@ export function CabinetScreen() {
       ) : (
         <Empty
           title={
-            query || filter !== 'All'
-              ? 'No matching medicines'
-              : 'A home for your medicines'
+            query || filter !== 'all'
+              ? tr('cabinet.noMatches')
+              : tr('cabinet.empty')
           }
           detail={
-            query || filter !== 'All'
-              ? 'Try a different name, ingredient, or filter.'
-              : 'Add a package to keep its ingredients, quantity, and expiry close at hand.'
+            query || filter !== 'all'
+              ? tr('cabinet.noMatchesDetail')
+              : tr('cabinet.emptyDetail')
           }
           action={
             <Button
-              label="Add medicine"
+              label={tr('common.addMedicine')}
               icon={Plus}
               onPress={() => setAdding(true)}
             />

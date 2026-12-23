@@ -1,9 +1,11 @@
+import { type Localizer } from '../i18n';
 import { emptyState, localDate, type State } from '../domain/model';
 import { transition } from '../domain/transition';
 import { type Command } from '../domain/commands';
 
 export function createDemo(
   uuid: () => string,
+  { tr }: Localizer,
   now = new Date().toISOString(),
 ): State {
   let state = emptyState(uuid(), 'demo');
@@ -27,38 +29,38 @@ export function createDemo(
   for (const medicine of [
     {
       id: paracetamol,
-      name: 'Paracetamol',
-      genericName: '对乙酰氨基酚',
-      ingredient: 'Paracetamol',
+      name: tr('demo.paracetamol'),
+      genericName: tr('demo.paracetamolGeneric'),
+      ingredient: tr('demo.paracetamolIngredient'),
       amount: 500,
-      form: 'Tablet',
+      form: tr('demo.tablet'),
       unit: 'tablet' as const,
     },
     {
       id: cetirizine,
-      name: 'Cetirizine',
-      genericName: '西替利嗪',
-      ingredient: 'Cetirizine',
+      name: tr('demo.cetirizine'),
+      genericName: tr('demo.cetirizineGeneric'),
+      ingredient: tr('demo.cetirizineIngredient'),
       amount: 10,
-      form: 'Tablet',
+      form: tr('demo.tablet'),
       unit: 'tablet' as const,
     },
     {
       id: saline,
-      name: 'Saline nasal spray',
-      genericName: 'Sodium chloride',
-      ingredient: 'Sodium chloride',
+      name: tr('demo.saline'),
+      genericName: tr('demo.salineGeneric'),
+      ingredient: tr('demo.salineIngredient'),
       amount: 0.9,
-      form: 'Nasal spray',
+      form: tr('demo.nasalSpray'),
       unit: 'mL' as const,
     },
     {
       id: old,
-      name: 'Ibuprofen',
-      genericName: '布洛芬',
-      ingredient: 'Ibuprofen',
+      name: tr('demo.ibuprofen'),
+      genericName: tr('demo.ibuprofenGeneric'),
+      ingredient: tr('demo.ibuprofenIngredient'),
       amount: 200,
-      form: 'Tablet',
+      form: tr('demo.tablet'),
       unit: 'tablet' as const,
     },
   ])
@@ -83,7 +85,7 @@ export function createDemo(
           labelChecked: false,
           classification: 'unknown',
           classificationSource: '',
-          notes: 'Synthetic example. Not a treatment instruction.',
+          notes: tr('demo.medicineNotes'),
         },
       },
       ago(30),
@@ -94,35 +96,35 @@ export function createDemo(
       medicineId: paracetamol,
       quantity: 21,
       expiresOn: later(280),
-      location: 'Bedroom drawer',
+      location: tr('demo.bedroomDrawer'),
     },
     {
       id: uuid(),
       medicineId: paracetamol,
       quantity: 10,
       expiresOn: later(540),
-      location: 'Travel pouch',
+      location: tr('demo.travelPouch'),
     },
     {
       id: uuid(),
       medicineId: cetirizine,
       quantity: 4,
       expiresOn: later(180),
-      location: 'Bedroom drawer',
+      location: tr('demo.bedroomDrawer'),
     },
     {
       id: uuid(),
       medicineId: saline,
       quantity: 30,
       expiresOn: later(100),
-      location: 'Bathroom shelf',
+      location: tr('demo.bathroomShelf'),
     },
     {
       id: uuid(),
       medicineId: old,
       quantity: 8,
       expiresOn: later(-15),
-      location: 'Bedroom drawer',
+      location: tr('demo.bedroomDrawer'),
     },
   ])
     apply({
@@ -142,9 +144,9 @@ export function createDemo(
       type: 'episode.add',
       id: oldEpisode,
       data: {
-        title: 'Spring headache',
+        title: tr('demo.oldEpisode'),
         onsetAt: ago(25),
-        notes: 'Synthetic historical episode.',
+        notes: tr('demo.oldEpisodeNotes'),
       },
     },
     ago(25),
@@ -155,7 +157,7 @@ export function createDemo(
       id: uuid(),
       data: {
         episodeId: oldEpisode,
-        symptom: 'Headache',
+        symptom: tr('demo.headache'),
         severity: 'mild',
         at: ago(25),
         notes: '',
@@ -169,10 +171,9 @@ export function createDemo(
       type: 'episode.add',
       id: episode,
       data: {
-        title: 'Feeling under the weather',
+        title: tr('demo.episode'),
         onsetAt: ago(2),
-        notes:
-          'Resting at home. User-reported symptoms, no confirmed diagnosis.',
+        notes: tr('demo.episodeNotes'),
       },
     },
     ago(2),
@@ -183,7 +184,7 @@ export function createDemo(
       id: uuid(),
       data: {
         episodeId: episode,
-        symptom: 'Sore throat',
+        symptom: tr('demo.soreThroat'),
         severity: 'moderate',
         at: ago(2),
         notes: '',
@@ -196,10 +197,10 @@ export function createDemo(
     id: uuid(),
     data: {
       episodeId: episode,
-      symptom: 'Sore throat',
+      symptom: tr('demo.soreThroat'),
       severity: 'mild',
       at: ago(0, 3),
-      notes: 'Feeling a little better today.',
+      notes: tr('demo.better'),
     },
   });
   apply({
@@ -209,8 +210,7 @@ export function createDemo(
       medicineId: paracetamol,
       amount: 1,
       unit: 'tablet',
-      instructions:
-        'Example plan only. Follow your own label or clinician’s instructions.',
+      instructions: tr('demo.instructions'),
       kind: 'as-needed',
       times: [],
       startOn: localDate(ago(2)),
@@ -231,7 +231,7 @@ export function createDemo(
       unit: 'tablet',
       at: ago(0, 4),
       outcome: 'taken',
-      notes: 'Synthetic dose record.',
+      notes: tr('demo.doseNotes'),
       deductStock: true,
     },
   });

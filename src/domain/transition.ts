@@ -4,6 +4,7 @@ import {
   type Command,
   type Mutation,
 } from './commands';
+import type { ErrorKey } from '../i18n';
 import { validateState } from './invariants';
 import {
   idSchema,
@@ -17,45 +18,37 @@ import {
 function find<T extends { id: string }>(
   items: T[],
   id: string,
-  label: string,
+  missing: ErrorKey,
 ): T {
   const item = items.find((entry) => entry.id === id);
-  if (!item)
-    throw new DomainError(`${label} no longer exists. Reload your records.`);
+  if (!item) throw new DomainError(missing);
   return item;
 }
 
 function checkTime(at: string, now: string, after?: string): void {
   if (Date.parse(at) > Date.parse(now))
-    throw new DomainError('An actual event cannot be in the future.');
+    throw new DomainError('error.eventInFuture');
   if (after && Date.parse(at) < Date.parse(after))
-    throw new DomainError(
-      'The event cannot precede the start of this episode.',
-    );
+    throw new DomainError('error.eventBeforeEpisode');
 }
 
 function availableMedicine(state: State, id: string) {
-  const medicine = find(state.medicines, id, 'Medicine');
-  if (medicine.archived)
-    throw new DomainError(
-      'Restore this medicine before using it in a new record.',
-    );
+  const medicine = find(state.medicines, id, 'error.medicineGone');
+  if (medicine.archived) throw new DomainError('error.restoreMedicineFirst');
   return medicine;
 }
 
 function checkEpisode(state: State, id: string | null, at?: string) {
   if (!id) return;
-  const episode = find(state.episodes, id, 'Episode');
+  const episode = find(state.episodes, id, 'error.episodeGone');
   if (at && Date.parse(at) < Date.parse(episode.onsetAt))
-    throw new DomainError('The event predates this episode.');
+    throw new DomainError('error.eventPredatesEpisode');
   if (
     at &&
     episode.resolvedAt &&
     Date.parse(at) > Date.parse(episode.resolvedAt)
   )
-    throw new DomainError(
-      'The event is after recovery. Start a new episode for a recurrence.',
-    );
+    throw new DomainError('error.eventAfterRecovery');
 }
 
 function recordDose(
@@ -68,48 +61,33 @@ function recordDose(
   checkTime(data.at, now);
   checkEpisode(state, data.episodeId, data.at);
   if (data.unit !== medicine.unit)
-    throw new DomainError(
-      'The dose unit must match the medicine unit. No conversion is assumed.',
-    );
+    throw new DomainError('error.doseUnitMismatch');
   if (data.regimenId) {
-    const plan = find(state.regimens, data.regimenId, 'Plan');
+    const plan = find(state.regimens, data.regimenId, 'error.planGone');
     if (plan.medicineId !== medicine.id)
-      throw new DomainError('This plan is for a different medicine.');
-    if (plan.unit !== data.unit)
-      throw new DomainError('The plan uses a different unit.');
+      throw new DomainError('error.planOtherMedicine');
+    if (plan.unit !== data.unit) throw new DomainError('error.planOtherUnit');
     if (
       JSON.stringify(plan.medicine.ingredients) !==
       JSON.stringify(medicine.ingredients)
     )
-      throw new DomainError(
-        'The formulation changed after this plan was created. Review the plan, or record the actual dose without linking this plan.',
-      );
+      throw new DomainError('error.planFormulationChanged');
     if (data.outcome !== 'taken' && plan.kind !== 'scheduled')
-      throw new DomainError(
-        'Only a scheduled plan can have a skipped or missed dose.',
-      );
+      throw new DomainError('error.outcomeNeedsSchedule');
   }
   if (data.outcome !== 'taken' && (!data.regimenId || data.deductStock))
-    throw new DomainError(
-      'A skipped or missed dose needs a plan and cannot reduce stock.',
-    );
+    throw new DomainError('error.outcomeNeedsPlan');
   if (data.batchId) {
-    const batch = find(state.batches, data.batchId, 'Batch');
+    const batch = find(state.batches, data.batchId, 'error.batchGone');
     if (batch.medicineId !== medicine.id)
-      throw new DomainError('This batch is for a different medicine.');
+      throw new DomainError('error.batchOtherMedicine');
     if (data.deductStock) {
-      if (batch.discarded)
-        throw new DomainError(
-          'This batch has been discarded. Record without a stock change if the dose was already taken.',
-        );
+      if (batch.discarded) throw new DomainError('error.batchDiscarded');
       if (batch.quantity < data.amount)
-        throw new DomainError(
-          'This batch has insufficient stock. Check the amount or record without a stock change.',
-        );
+        throw new DomainError('error.batchInsufficient');
       batch.quantity = roundQuantity(batch.quantity - data.amount);
     }
-  } else if (data.deductStock)
-    throw new DomainError('Choose a batch before reducing stock.');
+  } else if (data.deductStock) throw new DomainError('error.chooseBatch');
   state.doses.push({
     ...data,
     id: command.id,
@@ -131,9 +109,7 @@ function apply(state: State, command: Command, now: string) {
           (state.batches.some((batch) => batch.medicineId === existing.id) ||
             state.regimens.some((plan) => plan.medicineId === existing.id))
         )
-          throw new DomainError(
-            'Create a separate medicine for a different stock unit. Existing stock and plans retain their unit.',
-          );
+          throw new DomainError('error.unitInUse');
         Object.assign(existing, command.data);
       } else
         state.medicines.push({
@@ -145,7 +121,7 @@ function apply(state: State, command: Command, now: string) {
       return;
     }
     case 'medicine.archive': {
-      const medicine = find(state.medicines, command.id, 'Medicine');
+      const medicine = find(state.medicines, command.id, 'error.medicineGone');
       if (
         command.archived &&
         state.regimens.some(
@@ -154,16 +130,14 @@ function apply(state: State, command: Command, now: string) {
             ['active', 'paused'].includes(plan.status),
         )
       )
-        throw new DomainError(
-          'Complete or discontinue this medicine’s plans before archiving it.',
-        );
+        throw new DomainError('error.finishPlansFirst');
       medicine.archived = command.archived;
       return;
     }
     case 'batch.add':
       availableMedicine(state, command.data.medicineId);
       if (command.data.acquiredOn && command.data.acquiredOn > localDate(now))
-        throw new DomainError('The acquisition date cannot be in the future.');
+        throw new DomainError('error.acquiredInFuture');
       state.batches.push({
         ...command.data,
         id: command.id,
@@ -172,32 +146,26 @@ function apply(state: State, command: Command, now: string) {
       });
       return;
     case 'batch.update': {
-      const batch = find(state.batches, command.id, 'Batch');
-      if (batch.discarded)
-        throw new DomainError(
-          'Discarded batches stay in history. Add a new batch.',
-        );
+      const batch = find(state.batches, command.id, 'error.batchGone');
+      if (batch.discarded) throw new DomainError('error.editDiscardedBatch');
       if (command.data.acquiredOn && command.data.acquiredOn > localDate(now))
-        throw new DomainError('The acquisition date cannot be in the future.');
+        throw new DomainError('error.acquiredInFuture');
       Object.assign(batch, command.data);
       return;
     }
     case 'batch.adjust': {
-      const batch = find(state.batches, command.id, 'Batch');
-      if (batch.discarded)
-        throw new DomainError(
-          'Add a new batch instead of changing discarded stock.',
-        );
+      const batch = find(state.batches, command.id, 'error.batchGone');
+      if (batch.discarded) throw new DomainError('error.adjustDiscardedBatch');
       batch.quantity = command.quantity;
       return;
     }
     case 'batch.discard':
-      find(state.batches, command.id, 'Batch').discarded = true;
+      find(state.batches, command.id, 'error.batchGone').discarded = true;
       return;
     case 'regimen.add': {
       const medicine = availableMedicine(state, command.data.medicineId);
       if (medicine.unit !== command.data.unit)
-        throw new DomainError('The plan unit must match the medicine unit.');
+        throw new DomainError('error.planUnitMismatch');
       checkEpisode(state, command.data.episodeId);
       state.regimens.push({
         ...command.data,
@@ -210,11 +178,9 @@ function apply(state: State, command: Command, now: string) {
       return;
     }
     case 'regimen.status': {
-      const plan = find(state.regimens, command.id, 'Plan');
+      const plan = find(state.regimens, command.id, 'error.planGone');
       if (['completed', 'discontinued'].includes(plan.status))
-        throw new DomainError(
-          'A finished plan stays in history. Create a new plan to restart.',
-        );
+        throw new DomainError('error.planFinished');
       if (command.status === 'active')
         availableMedicine(state, plan.medicineId);
       plan.status = command.status;
@@ -225,17 +191,13 @@ function apply(state: State, command: Command, now: string) {
       recordDose(state, command, now);
       return;
     case 'dose.void': {
-      const dose = find(state.doses, command.id, 'Dose');
-      if (dose.voidedAt)
-        throw new DomainError('This dose has already been corrected.');
+      const dose = find(state.doses, command.id, 'error.doseGone');
+      if (dose.voidedAt) throw new DomainError('error.doseAlreadyCorrected');
       if (command.returnStock) {
         if (!dose.deductStock || !dose.batchId)
-          throw new DomainError('This dose did not reduce stock.');
-        const batch = find(state.batches, dose.batchId, 'Batch');
-        if (batch.discarded)
-          throw new DomainError(
-            'Stock cannot return to a discarded batch. Correct the record without returning stock.',
-          );
+          throw new DomainError('error.doseDidNotReduceStock');
+        const batch = find(state.batches, dose.batchId, 'error.batchGone');
+        if (batch.discarded) throw new DomainError('error.returnToDiscarded');
         batch.quantity = roundQuantity(batch.quantity + dose.amount);
       }
       dose.voidedAt = now;
@@ -253,9 +215,8 @@ function apply(state: State, command: Command, now: string) {
       });
       return;
     case 'episode.resolve': {
-      const episode = find(state.episodes, command.id, 'Episode');
-      if (episode.resolvedAt)
-        throw new DomainError('This episode is already resolved.');
+      const episode = find(state.episodes, command.id, 'error.episodeGone');
+      if (episode.resolvedAt) throw new DomainError('error.episodeResolved');
       checkTime(command.at, now, episode.onsetAt);
       const relatedTimes = [
         ...state.observations,
@@ -265,9 +226,7 @@ function apply(state: State, command: Command, now: string) {
         .filter((item) => item.episodeId === episode.id)
         .map((item) => Date.parse(item.at));
       if (relatedTimes.some((at) => at > Date.parse(command.at)))
-        throw new DomainError(
-          'Recovery cannot precede an associated observation or dose.',
-        );
+        throw new DomainError('error.recoveryBeforeEvent');
       episode.resolvedAt = command.at;
       return;
     }
@@ -281,12 +240,12 @@ function apply(state: State, command: Command, now: string) {
       return;
     case 'profile.save':
       if (command.id !== state.profile.id)
-        throw new DomainError('The profile does not match these records.');
+        throw new DomainError('error.profileMismatch');
       state.profile = { ...command.data, id: command.id };
       return;
     case 'preferences.save':
       if (command.id !== state.profile.id)
-        throw new DomainError('The profile does not match these records.');
+        throw new DomainError('error.profileMismatch');
       state.preferences.theme = command.theme;
   }
 }
@@ -300,13 +259,13 @@ export function transition(
   timestampSchema.parse(now);
   if (current.appliedCommands.includes(mutation.operationId)) return current;
   if (mutation.commands.length < 1 || mutation.commands.length > 20)
-    throw new DomainError('Submit between one and twenty related changes.');
+    throw new DomainError('error.changeCount');
   const state = JSON.parse(JSON.stringify(current)) as State;
   for (const raw of mutation.commands) {
     const command = commandSchema.parse(raw);
     const before =
       command.type === 'batch.adjust'
-        ? find(state.batches, command.id, 'Batch').quantity
+        ? find(state.batches, command.id, 'error.batchGone').quantity
         : undefined;
     apply(state, command, now);
     state.audit.push({

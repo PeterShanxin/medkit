@@ -4,10 +4,11 @@ import {
   type ExplanationProvider,
   type ProviderConsent,
 } from '../integrations/ai/provider';
+import { english } from '../src/i18n';
 import { assessRecords } from '../src/application/advisor';
 import { fixture, now } from './fixtures';
 
-const assessment = assessRecords(fixture().state, now);
+const assessment = assessRecords(fixture().state, english, now);
 const consent: ProviderConsent = {
   providerId: 'test',
   purpose: 'organize-record-findings',

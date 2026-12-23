@@ -5,16 +5,38 @@ import {
 } from '../application/connected/contracts';
 import type { Mutation } from '../domain/commands';
 import type { RecordEdit, RecordStore } from '../application/service';
+import {
+  errorMessage,
+  hasParams,
+  isMessageKey,
+  message,
+  UserError,
+  userError,
+  type Message,
+} from '../i18n';
 import { validateState } from '../domain/invariants';
 import { exportSchema, type State } from '../domain/model';
 
-export class ConnectionError extends Error {
+export class ConnectionError extends UserError {
   constructor(
     public status: number,
-    message: string,
+    detail: Message,
   ) {
-    super(message);
+    super(detail);
   }
+}
+/** A server names its message by code. The text covers codes this app does not know. */
+const failureSchema = z.object({
+  error: z.string(),
+  code: z.string().optional(),
+});
+function serverMessage(value: unknown): Message {
+  const parsed = failureSchema.safeParse(value);
+  if (!parsed.success) return message('error.requestFailed');
+  const { code, error } = parsed.data;
+  return code && isMessageKey(code) && hasParams(code)
+    ? { key: code }
+    : { text: error };
 }
 export async function connectionRequest(
   path: string,
@@ -34,35 +56,23 @@ export async function connectionRequest(
       signal: AbortSignal.timeout(12_000),
     });
   } catch {
-    throw new ConnectionError(
-      0,
-      'Cannot reach your connected space. Check your connection and retry.',
-    );
+    throw new ConnectionError(0, message('error.cannotReach'));
   }
   let value: unknown;
   try {
     value = await response.json();
   } catch {
-    throw new ConnectionError(
-      response.status,
-      'This address does not provide a MedKit connected service.',
-    );
+    throw new ConnectionError(response.status, message('error.notMedkit'));
   }
-  if (!response.ok) {
-    const parsed = z.object({ error: z.string() }).safeParse(value);
-    throw new ConnectionError(
-      response.status,
-      parsed.success
-        ? parsed.data.error
-        : 'The connected request failed. Try again.',
-    );
-  }
+  if (!response.ok)
+    throw new ConnectionError(response.status, serverMessage(value));
   return value;
 }
 export class ConnectedService {
   private current: ConnectedRecords | null = null;
   private versions = new WeakMap<State, number>();
-  syncError = '';
+  /** Why the shown records may be out of date, one message per sentence. */
+  syncProblem: Message[] = [];
   // True when the server rejected the browser session, so only signing in again helps.
   signInRequired = false;
   private closed = false;
@@ -71,22 +81,19 @@ export class ConnectedService {
     readonly subject: string,
   ) {}
   private async accept(raw: unknown): Promise<State> {
-    if (this.closed) throw new Error('This connected session has ended.');
+    if (this.closed) throw userError('error.sessionEnded');
     const value = connectedRecordsSchema.parse(raw);
     validateState(value.state);
     if (value.state.profile.id !== this.subject)
-      throw new Error(
-        'The connected account does not match. Sign out and reconnect.',
-      );
+      throw userError('error.accountMismatch');
     this.current = value;
     this.versions.set(value.state, value.version);
-    this.syncError = '';
+    this.syncProblem = [];
     this.signInRequired = false;
     try {
       await this.cache.transact(() => value.state);
     } catch {
-      this.syncError =
-        'Saved online. An offline copy could not be stored on this device.';
+      this.syncProblem = [message('error.savedWithoutCopy')];
     }
     return value.state;
   }
@@ -99,18 +106,16 @@ export class ConnectedService {
       this.signInRequired =
         error instanceof ConnectionError && error.status === 401;
       // The banner's own Sign in again button says what to do; the text says what happened.
-      this.syncError = this.signInRequired
-        ? 'Your session has expired.'
-        : error instanceof Error
-          ? error.message
-          : 'Refresh failed.';
+      const problem = this.signInRequired
+        ? message('error.sessionExpired')
+        : errorMessage(error, 'error.refreshFailed');
+      this.syncProblem = [problem];
       const cached = await this.cache.read();
       if (!cached) throw error;
       if (cached.profile.id !== this.subject)
-        throw new Error('Cached account does not match.');
+        throw userError('error.cacheMismatch');
       this.current = null;
-      this.syncError +=
-        ' Showing the last downloaded records. Changes require a connection.';
+      this.syncProblem = [problem, message('error.showingDownloaded')];
       return validateState(cached);
     }
   }
@@ -124,11 +129,8 @@ export class ConnectedService {
     let uncertain = false;
     return {
       execute: async (commands) => {
-        if (this.closed) throw new Error('This connected session has ended.');
-        if (version === undefined)
-          throw new Error(
-            'Refresh connected records and reopen this form before saving.',
-          );
+        if (this.closed) throw userError('error.sessionEnded');
+        if (version === undefined) throw userError('error.reopenForm');
         pending ??= structuredClone({ operationId, commands });
         try {
           return await this.send(pending, version);
@@ -143,9 +145,7 @@ export class ConnectedService {
             throw error;
           }
           uncertain = true;
-          throw new Error(
-            'Save status is unknown. Retry to check the original submission. Later edits will not be sent. Review your records before starting another entry.',
-          );
+          throw userError('error.saveUnknown');
         }
       },
     };
@@ -154,9 +154,8 @@ export class ConnectedService {
     mutation: Mutation,
     version: number | undefined,
   ): Promise<State> {
-    if (this.closed) throw new Error('This connected session has ended.');
-    if (version === undefined)
-      throw new Error('Refresh connected records before saving a change.');
+    if (this.closed) throw userError('error.sessionEnded');
+    if (version === undefined) throw userError('error.refreshFirst');
     return this.accept(
       await connectionRequest(
         'records',
@@ -181,8 +180,7 @@ export class ConnectedService {
     );
   }
   async erase(): Promise<State> {
-    if (!this.current)
-      throw new Error('Reconnect before deleting connected records.');
+    if (!this.current) throw userError('error.reconnectToDelete');
     return this.accept(
       await connectionRequest(
         'erase',

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { rule } from '../i18n';
 
 export const idSchema = z.string().uuid();
 export const dateSchema = z
@@ -8,7 +9,7 @@ export const dateSchema = z
     (value) =>
       !Number.isNaN(Date.parse(value)) &&
       new Date(value).toISOString().slice(0, 10) === value,
-    'Enter a valid date in YYYY-MM-DD format.',
+    rule('error.dateInvalid'),
   );
 export const timestampSchema = z.string().datetime({ offset: true });
 export const textSchema = z.string().trim().min(1).max(200);
@@ -20,11 +21,11 @@ export const quantitySchema = z
   .max(1_000_000)
   .refine(
     (value) => Math.abs(value * 1000 - Math.round(value * 1000)) < 0.00001,
-    'Use no more than three decimal places.',
+    rule('error.decimals'),
   );
 export const positiveQuantitySchema = quantitySchema.refine(
   (value) => value > 0,
-  'Enter an amount greater than zero.',
+  rule('error.amountPositive'),
 );
 export const unitSchema = z.enum([
   'tablet',
@@ -65,13 +66,13 @@ export const medicineFields = z
       !medicine.labelChecked ||
       (medicine.ingredients.length > 0 &&
         medicine.ingredients.every((item) => item.amount !== null)),
-    'Check every ingredient and strength before confirming the label.',
+    rule('error.labelIncomplete'),
   )
   .refine(
     (medicine) =>
       medicine.classification === 'unknown' ||
       medicine.classificationSource.length > 0,
-    'Record the source of the OTC or prescription classification.',
+    rule('error.classificationSource'),
   );
 
 export const medicineSchema = medicineFields.safeExtend({
@@ -121,15 +122,15 @@ export const regimenFields = z
   .strict()
   .refine(
     (plan) => !plan.endOn || plan.endOn >= plan.startOn,
-    'The end date must follow the start date.',
+    rule('error.endBeforeStart'),
   )
   .refine(
     (plan) => plan.kind !== 'scheduled' || plan.times.length > 0,
-    'Add at least one scheduled time.',
+    rule('error.timesMissing'),
   )
   .refine(
     (plan) => new Set(plan.times).size === plan.times.length,
-    'Each scheduled time must be unique.',
+    rule('error.timesRepeated'),
   );
 export const regimenStatusSchema = z.enum([
   'active',
@@ -206,17 +207,17 @@ export const profileFields = z
   .refine(
     (profile) =>
       profile.allergyStatus !== 'recorded' || profile.allergies.length > 0,
-    'List at least one allergy.',
+    rule('error.allergiesMissing'),
   )
   .refine(
     (profile) =>
       profile.allergyStatus === 'recorded' || profile.allergies.length === 0,
-    'Choose Recorded allergies to save the allergy list.',
+    rule('error.allergiesNotRecorded'),
   )
   .refine(
     (profile) =>
       profile.riskStatus !== 'recorded' || profile.riskNotes.length > 0,
-    'Add the health context you reviewed.',
+    rule('error.contextMissing'),
   );
 export const profileSchema = profileFields.safeExtend({ id: idSchema });
 export const stateSchema = z

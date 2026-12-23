@@ -8,6 +8,8 @@ import React, {
 } from 'react';
 import { AppState, Platform } from 'react-native';
 import { randomUUID } from 'expo-crypto';
+import { message, userError, type Message } from '../i18n';
+import { useI18n } from './language';
 import { MedkitService, type RecordEdit } from '../application/service';
 import { createDemo } from '../application/demo';
 import { type Command } from '../domain/commands';
@@ -23,9 +25,12 @@ import { ConnectedService } from '../storage/connected-client';
 type RecordsService = MedkitService | ConnectedService;
 
 export const uuid = randomUUID;
+const syncProblem = (service: RecordsService) =>
+  service instanceof ConnectedService ? service.syncProblem : [];
 interface StoreContext {
   state: State | null;
-  error: string;
+  /** Why the records cannot be opened or may be out of date. */
+  problem: Message[];
   busy: boolean;
   mode: State['dataset'];
   setMode(mode: State['dataset']): void;
@@ -43,8 +48,14 @@ const Context = createContext<StoreContext | null>(null);
 
 export function StoreProvider({ children }: React.PropsWithChildren) {
   const [mode, setMode] = useState<State['dataset']>('personal');
+  const { language } = useI18n();
+  // The sample cabinet is written in one language, so each language has its own.
+  const name =
+    mode === 'demo' && language !== 'en'
+      ? `medkit-demo-${language}`
+      : `medkit-${mode}`;
   return (
-    <SessionProvider key={mode} mode={mode} setMode={setMode}>
+    <SessionProvider key={name} name={name} mode={mode} setMode={setMode}>
       {children}
     </SessionProvider>
   );
@@ -52,34 +63,37 @@ export function StoreProvider({ children }: React.PropsWithChildren) {
 
 function SessionProvider({
   children,
+  name,
   mode,
   setMode,
 }: React.PropsWithChildren<{
+  name: string;
   mode: State['dataset'];
   setMode(mode: State['dataset']): void;
 }>) {
+  const i18n = useI18n();
   const [state, setState] = useState<State | null>(null);
   const [service, setService] = useState<RecordsService | null>(null);
-  const [error, setError] = useState('');
+  const [problem, setProblem] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const channel = useMemo(
     () =>
       Platform.OS === 'web' && typeof BroadcastChannel !== 'undefined'
-        ? new BroadcastChannel(`medkit-${mode}`)
+        ? new BroadcastChannel(name)
         : null,
-    [mode],
+    [name],
   );
 
   useEffect(() => {
     let active = true;
     let current: RecordsService | undefined;
-    setError('');
+    setProblem([]);
     void (async () => {
       const connected = mode === 'personal' ? await restoreConnection() : null;
       if (connected) return connected;
-      return new MedkitService(await openStore(`medkit-${mode}`), () =>
-        mode === 'demo' ? createDemo(uuid) : emptyState(uuid()),
+      return new MedkitService(await openStore(name), () =>
+        mode === 'demo' ? createDemo(uuid, i18n) : emptyState(uuid()),
       );
     })()
       .then(async (opened) => {
@@ -88,22 +102,17 @@ function SessionProvider({
         if (active) {
           setService(current);
           setState(records);
-          setError(
-            current instanceof ConnectedService ? current.syncError : '',
-          );
+          setProblem(syncProblem(current));
         } else current.close();
       })
       .catch(() => {
-        if (active)
-          setError(
-            'Your records could not be opened. They have not been changed. Check device storage, close other MedKit tabs, and retry.',
-          );
+        if (active) setProblem([message('error.openRecords')]);
       });
     return () => {
       active = false;
       current?.close();
     };
-  }, [mode, attempt]);
+  }, [name, attempt]);
 
   const refresh = useCallback(async () => {
     if (!service) {
@@ -112,9 +121,9 @@ function SessionProvider({
     }
     try {
       setState(await service.load());
-      setError(service instanceof ConnectedService ? service.syncError : '');
+      setProblem(syncProblem(service));
     } catch {
-      setError('Your records could not be refreshed. Try again.');
+      setProblem([message('error.refreshRecords')]);
     }
   }, [service]);
 
@@ -149,20 +158,17 @@ function SessionProvider({
     if (!service)
       return {
         execute: async () => {
-          throw new Error(
-            'Records are still loading. Reopen this form shortly.',
-          );
+          throw userError('error.loadingForm');
         },
       };
     return service.beginEdit(operationId, state ?? undefined);
   };
   const run = async (commands: Command[], edit = beginEdit(uuid())) => {
-    if (!service)
-      throw new Error('Records are still loading. Try again shortly.');
+    if (!service) throw userError('error.loadingRetry');
     setBusy(true);
     try {
       setState(await edit.execute(commands));
-      setError(service instanceof ConnectedService ? service.syncError : '');
+      setProblem(syncProblem(service));
       channel?.postMessage('changed');
     } finally {
       setBusy(false);
@@ -182,7 +188,7 @@ function SessionProvider({
     <Context.Provider
       value={{
         state,
-        error,
+        problem,
         busy,
         mode,
         setMode,
@@ -195,7 +201,7 @@ function SessionProvider({
           service instanceof ConnectedService && service.signInRequired,
         connect: async (key, upload) => {
           if (!service || mode !== 'personal')
-            throw new Error('Return to your own records before connecting.');
+            throw userError('error.leaveSampleFirst');
           const snapshot = upload ? await service.export() : undefined;
           await signInConnection(key, snapshot);
           setState(emptyState(uuid()));
@@ -209,7 +215,7 @@ function SessionProvider({
           setAttempt((value) => value + 1);
         },
         exportRecords: async () => {
-          if (!service) throw new Error('Records are still loading.');
+          if (!service) throw userError('error.loading');
           return service.export();
         },
       }}
@@ -221,6 +227,7 @@ function SessionProvider({
 
 export function useRecords() {
   const value = useContext(Context);
+  // i18n-exempt: a programming error
   if (!value) throw new Error('StoreProvider is missing.');
   return value;
 }

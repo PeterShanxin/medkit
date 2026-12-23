@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { userError } from '../../i18n';
 import { type Dose, type Regimen, localDate } from '../../domain/model';
 import { Choice, Copy, Field, FormDialog, Notice, Toggle } from '../components';
+import { useI18n } from '../language';
 import { useRecords, uuid } from '../store';
 import {
   formatDateTimeInput,
@@ -17,6 +19,7 @@ export function DoseForm({
   plan?: Regimen;
   onClose(): void;
 }) {
+  const { tr, unit, quantity } = useI18n();
   const { state, run } = useRecords();
   const medicines = state!.medicines.filter((item) => !item.archived);
   const initialId = plan?.medicineId ?? medicineId ?? medicines[0]?.id ?? '';
@@ -42,13 +45,11 @@ export function DoseForm({
   const batch = state!.batches.find((item) => item.id === batchId);
   return (
     <FormDialog
-      title="Record a dose"
-      submitLabel={
-        outcome === 'taken' ? 'Confirm dose taken' : `Record ${outcome} dose`
-      }
+      title={tr('common.recordDose')}
+      submitLabel={tr(`forms.submit_${outcome}`)}
       onClose={onClose}
       onSubmit={async (edit) => {
-        if (!medicine) throw new Error('Choose a medicine.');
+        if (!medicine) throw userError('error.chooseMedicine');
         await run(
           [
             {
@@ -78,7 +79,7 @@ export function DoseForm({
         </Copy>
       ) : (
         <Choice
-          label="Medicine"
+          label={tr('forms.medicine')}
           value={selected}
           options={medicines.map((item) => ({
             value: item.id,
@@ -93,57 +94,64 @@ export function DoseForm({
         />
       )}
       <Field
-        label={`Amount (${medicine?.unit ?? 'unit'})`}
+        label={tr('forms.amountIn', {
+          unit: medicine ? unit(medicine.unit) : tr('forms.unitFallback'),
+        })}
         value={amount}
         onChange={setAmount}
         keyboard="decimal-pad"
-        placeholder="Amount actually taken"
+        placeholder={tr('forms.amountPlaceholder')}
       />
       {plan?.kind === 'scheduled' && (
         <Choice
-          label="Dose outcome"
+          label={tr('forms.doseOutcome')}
           value={outcome}
           onChange={(value) => setOutcome(value as Dose['outcome'])}
-          options={['taken', 'skipped', 'missed'].map((value) => ({
+          options={(['taken', 'skipped', 'missed'] as const).map((value) => ({
             value,
-            label: value[0]!.toUpperCase() + value.slice(1),
+            label: tr(`common.outcome_${value}`),
           }))}
         />
       )}
       <Field
-        label="When (local time)"
+        label={tr('forms.doseAt')}
         value={at}
         onChange={setAt}
-        placeholder="YYYY-MM-DD HH:mm"
+        placeholder={tr('common.dateTimeFormat')}
       />
       {outcome === 'taken' && (
         <>
           <Choice
-            label="Inventory batch"
+            label={tr('forms.inventoryBatch')}
             value={batchId}
             onChange={(value) => {
               setBatch(value);
               setDeduct(!!value);
             }}
             options={[
-              { value: '', label: 'No batch / stock unchanged' },
+              { value: '', label: tr('forms.noBatch') },
               ...batchesFor(selected).map((item) => ({
                 value: item.id,
-                label: `${item.location || 'Unspecified location'} · ${item.quantity} ${medicine?.unit} · ${item.expiresOn ? `expires ${item.expiresOn}` : 'expiry unknown'}`,
+                label: [
+                  item.location || tr('forms.unspecifiedLocation'),
+                  medicine
+                    ? quantity(item.quantity, medicine.unit)
+                    : item.quantity,
+                  item.expiresOn
+                    ? tr('forms.expiresOn', { date: item.expiresOn })
+                    : tr('forms.expiryUnknown'),
+                ].join(' · '),
               })),
             ]}
           />
           {batch?.expiresOn &&
             tryDateTime(at) &&
             batch.expiresOn < localDate(tryDateTime(at)!) && (
-              <Notice>
-                This batch was expired at the entered time. This form records
-                what already happened; it does not recommend taking it.
-              </Notice>
+              <Notice>{tr('forms.expiredBatchNotice')}</Notice>
             )}
           {batchId && (
             <Toggle
-              label="Deduct this amount from the selected batch"
+              label={tr('forms.deductStock')}
               value={deduct}
               onChange={setDeduct}
             />
@@ -151,27 +159,29 @@ export function DoseForm({
         </>
       )}
       <Choice
-        label="Related episode"
+        label={tr('forms.relatedEpisode')}
         value={episodeId}
         onChange={setEpisode}
         options={[
-          { value: '', label: 'No episode' },
+          { value: '', label: tr('forms.noEpisode') },
           ...state!.episodes.map((episode) => ({
             value: episode.id,
-            label: `${episode.title}${episode.resolvedAt ? ' (resolved)' : ''}`,
+            label: episode.resolvedAt
+              ? tr('forms.resolvedEpisode', { title: episode.title })
+              : episode.title,
           })),
         ]}
       />
       <Field
-        label="Notes, effects, or side effects (optional)"
+        label={tr('forms.doseNotes')}
         value={notes}
         onChange={setNotes}
         multiline
       />
       <Copy muted size={13}>
         {outcome === 'taken'
-          ? 'Confirm only a dose you actually took. Plans do not create dose records.'
-          : 'This records an outcome only. Inventory will not change.'}
+          ? tr('forms.takenLimit')
+          : tr('forms.notTakenLimit')}
       </Copy>
     </FormDialog>
   );
@@ -184,36 +194,35 @@ export function CorrectDoseForm({
   dose: Dose;
   onClose(): void;
 }) {
+  const { tr, quantity } = useI18n();
   const { run } = useRecords();
   const [reason, setReason] = useState('');
   const [returnStock, setReturn] = useState(false);
   return (
     <FormDialog
-      title="Correct dose record"
+      title={tr('forms.correctDoseTitle')}
       onClose={onClose}
-      submitLabel="Void this record"
+      submitLabel={tr('forms.voidRecord')}
       destructive
       onSubmit={(edit) =>
         run([{ type: 'dose.void', id: dose.id, reason, returnStock }], edit)
       }
     >
       <Copy>
-        {dose.medicine.name} · {dose.amount} {dose.unit} · {dose.outcome}
+        {dose.medicine.name} · {quantity(dose.amount, dose.unit)} ·{' '}
+        {tr(`forms.correctedOutcome_${dose.outcome}`)}
       </Copy>
-      <Notice>
-        The original record remains visible as corrected. If needed, record the
-        correct dose afterward.
-      </Notice>
+      <Notice>{tr('forms.correctionNotice')}</Notice>
       <Field
-        label="Reason for correction"
+        label={tr('forms.correctionReason')}
         value={reason}
         onChange={setReason}
         multiline
       />
       {dose.deductStock && (
         <Toggle
-          label="Return the deducted amount to the original batch"
-          hint="Use only if the medicine was not consumed."
+          label={tr('forms.returnStock')}
+          hint={tr('forms.returnStockHint')}
           value={returnStock}
           onChange={setReturn}
         />

@@ -4,6 +4,7 @@ import { applyRecordMutation } from '../../src/application/service';
 import {
   changeCommands,
   describeChange,
+  translateChange,
   undoCommands,
 } from '../../src/application/connected/changes';
 import {
@@ -11,11 +12,17 @@ import {
   directSaveKinds,
   proposalInputSchema,
   type AiWriteSettings,
+  ownerReviewSchema,
   reviewSchema,
   type ProposalInput,
+  type OwnerReview,
   type Review,
 } from '../../src/application/connected/contracts';
-import { commandSchema, type Mutation } from '../../src/domain/commands';
+import {
+  commandSchema,
+  type Command,
+  type Mutation,
+} from '../../src/domain/commands';
 import {
   emptyState,
   exportSchema,
@@ -23,6 +30,7 @@ import {
   type State,
 } from '../../src/domain/model';
 import { validateState } from '../../src/domain/invariants';
+import { english, type Localizer } from '../../src/i18n';
 import { Database, hash, RequestError } from './database';
 
 export const mutationSchema = z
@@ -32,7 +40,7 @@ export const mutationSchema = z
     version: z.number().int().nonnegative(),
   })
   .strict();
-const savedProposal = reviewSchema.extend({
+const savedProposal = ownerReviewSchema.extend({
   grantId: idSchema,
   operationId: idSchema,
   version: z.number().int(),
@@ -48,7 +56,7 @@ const storedProposal = z.union([
   z.object({ pruned: z.literal(true), requestKeyHash: z.string() }),
 ]);
 const reviewNotAvailable = () =>
-  new RequestError(404, 'This request is unavailable.');
+  new RequestError(404, 'error.reviewUnavailable');
 const defaultAiWrites: AiWriteSettings = { directSave: true };
 const operationSchema = z.object({ hash: z.string() });
 export class Records {
@@ -59,10 +67,7 @@ export class Records {
   private async assertVersion(subject: string, version: number) {
     const current = await this.db.records(subject);
     if (current.version !== version)
-      throw new RequestError(
-        409,
-        'Records changed. Refresh and review the change again.',
-      );
+      throw new RequestError(409, 'error.recordsChanged');
     return current;
   }
   async execute(subject: string, raw: unknown) {
@@ -76,10 +81,7 @@ export class Records {
       );
       if (prior) {
         if (prior.hash !== payloadHash)
-          throw new RequestError(
-            409,
-            'This request ID was already used for a different change.',
-          );
+          throw new RequestError(409, 'error.requestIdUsed');
         return await this.db.records(subject);
       }
       const current = await this.assertVersion(subject, input.version);
@@ -95,17 +97,11 @@ export class Records {
   async import(subject: string, snapshot: unknown) {
     const incoming = validateState(exportSchema.parse(snapshot).state);
     if (incoming.dataset !== 'personal')
-      throw new RequestError(
-        400,
-        'Sample data cannot be uploaded to personal records.',
-      );
+      throw new RequestError(400, 'error.sampleUpload');
     return await this.db.atomic(async () => {
       const current = await this.db.records(subject);
       if (current.version !== 0)
-        throw new RequestError(
-          409,
-          'This space already has records. Import cannot overwrite it.',
-        );
+        throw new RequestError(409, 'error.spaceNotEmpty');
       // A one-time transfer assigns the provisioned identity; no remote client supplies another user's subject.
       const state: State = {
         ...incoming,
@@ -131,10 +127,7 @@ export class Records {
     for (const p of await this.db.list(namespace, storedProposal)) {
       if ('pruned' in p) {
         if (p.requestKeyHash === keyHash)
-          throw new RequestError(
-            409,
-            'This draft expired. Confirm a new request.',
-          );
+          throw new RequestError(409, 'error.draftExpired');
       } else if (p.requestKey === requestKey) {
         return p;
       }
@@ -155,20 +148,14 @@ export class Records {
       const previous = await this.findProposal(namespace, requestKey);
       if (previous) {
         if (previous.requestHash !== requestHash)
-          throw new RequestError(
-            409,
-            'Use a new request ID for a different change.',
-          );
+          throw new RequestError(409, 'error.requestIdDifferent');
         return await this.visible(subject, previous);
       }
       if (
         (await this.list(subject)).filter((p) => p.status === 'pending')
           .length >= 20
       )
-        throw new RequestError(
-          429,
-          'Review existing requests before adding more.',
-        );
+        throw new RequestError(429, 'error.reviewExistingFirst');
       const current = await this.db.records(subject);
       const commands = changeCommands(input.change, randomUUID);
       const mutation: Mutation = { operationId: randomUUID(), commands };
@@ -176,7 +163,8 @@ export class Records {
       applyRecordMutation(current.state, mutation, this.clock());
       const proposal = savedProposal.parse({
         id: randomUUID(),
-        ...describeChange(input.change, current.state),
+        ...describeChange(input.change, current.state, english),
+        translations: translateChange(input.change, current.state),
         userStatement: input.userStatement,
         status: 'pending',
         createdAt: this.clock(),
@@ -238,10 +226,7 @@ export class Records {
       const previous = await this.findProposal(namespace, requestKey);
       if (previous) {
         if (previous.requestHash !== requestHash)
-          throw new RequestError(
-            409,
-            'Use a new request ID for a different change.',
-          );
+          throw new RequestError(409, 'error.requestIdDifferent');
         return await this.visible(subject, previous);
       }
       const current = await this.db.records(subject);
@@ -254,7 +239,8 @@ export class Records {
       await this.db.save(subject, state, current.version + 1);
       const saved = savedProposal.parse({
         id: randomUUID(),
-        ...describeChange(input.change, current.state),
+        ...describeChange(input.change, current.state, english),
+        translations: translateChange(input.change, current.state),
         userStatement: input.userStatement,
         status: 'applied',
         source: 'direct',
@@ -274,32 +260,33 @@ export class Records {
       return reviewSchema.parse(saved);
     });
   }
-  async undo(subject: string, id: string): Promise<Review> {
+  /** The reason stays in the owner's history, so it uses the owner's language. */
+  async undo(
+    subject: string,
+    id: string,
+    { tr }: Localizer = english,
+  ): Promise<Review> {
     return await this.db.atomic(async () => {
       const namespace = `proposals:${subject}`;
       const p = await this.db.get(namespace, id, storedProposal);
       if (!p || 'pruned' in p) throw reviewNotAvailable();
       if (p.status === 'undone') return reviewSchema.parse(p);
       if (p.source !== 'direct' || p.status !== 'applied' || !p.undo)
-        throw new RequestError(
-          409,
-          'Only a saved assistant change can be undone.',
-        );
+        throw new RequestError(409, 'error.undoOnlySaved');
       const current = await this.db.records(subject);
       if (p.undoVersion !== undefined && current.version !== p.undoVersion)
-        throw new RequestError(
-          409,
-          'Records changed after this stock adjustment. Adjust the stock in MedKit instead.',
-        );
+        throw new RequestError(409, 'error.undoStockMoved');
       // A dose's stock can only go back to a batch that still exists; otherwise just void it.
-      const commands = p.undo.map((command) => {
-        if (command.type !== 'dose.void' || !command.returnStock)
-          return command;
+      const reason = tr('review.undoReason');
+      const commands = p.undo.map((command): Command => {
+        if (command.type === 'batch.adjust') return { ...command, reason };
+        if (command.type !== 'dose.void') return command;
+        if (!command.returnStock) return { ...command, reason };
         const dose = current.state.doses.find((d) => d.id === command.id);
         const batch = current.state.batches.find((b) => b.id === dose?.batchId);
         return batch && !batch.discarded
-          ? command
-          : { ...command, returnStock: false };
+          ? { ...command, reason }
+          : { ...command, reason, returnStock: false };
       });
       const state = applyRecordMutation(
         current.state,
@@ -313,24 +300,33 @@ export class Records {
       return reviewSchema.parse(p);
     });
   }
+  private async currentStatus(
+    subject: string,
+    p: z.infer<typeof savedProposal>,
+  ): Promise<Review['status']> {
+    if (p.status !== 'pending') return p.status;
+    if (Date.parse(p.expiresAt) <= Date.parse(this.clock())) return 'expired';
+    const { version } = await this.db.records(subject);
+    return version === p.version ? 'pending' : 'stale';
+  }
   private async visible(
     subject: string,
     p: z.infer<typeof savedProposal>,
   ): Promise<Review> {
-    const status =
-      p.status !== 'pending'
-        ? p.status
-        : Date.parse(p.expiresAt) <= Date.parse(this.clock())
-          ? 'expired'
-          : (await this.db.records(subject)).version !== p.version
-            ? 'stale'
-            : 'pending';
+    const status = await this.currentStatus(subject, p);
     return reviewSchema.parse({ ...p, status });
   }
-  async list(subject: string): Promise<Review[]> {
-    const reviews: Review[] = [];
+  /** For the owner's own screen, so it includes the translations. */
+  async list(subject: string): Promise<OwnerReview[]> {
+    const reviews: OwnerReview[] = [];
     for (const p of await this.db.list(`proposals:${subject}`, storedProposal))
-      if (!('pruned' in p)) reviews.push(await this.visible(subject, p));
+      if (!('pruned' in p))
+        reviews.push(
+          ownerReviewSchema.parse({
+            ...p,
+            status: await this.currentStatus(subject, p),
+          }),
+        );
     return reviews.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
@@ -373,14 +369,11 @@ export class Records {
       )
         return reviewSchema.parse(p);
       if (p.status !== 'pending')
-        throw new RequestError(409, 'This request has already been reviewed.');
+        throw new RequestError(409, 'error.reviewDone');
       if (approve) {
         await authorizeGrant(p.grantId);
         if ((await this.visible(subject, p)).status !== 'pending')
-          throw new RequestError(
-            409,
-            'This request expired or records changed. Ask for a new request.',
-          );
+          throw new RequestError(409, 'error.reviewStale');
         const current = await this.assertVersion(subject, p.version);
         const state = applyRecordMutation(current.state, p, this.clock());
         await this.db.save(subject, state, current.version + 1);

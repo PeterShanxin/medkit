@@ -38,13 +38,13 @@ export class Identity {
   }
   async owner(key: string) {
     const owner = await this.db.get('owners', hash(key), ownerSchema);
-    if (!owner) throw new RequestError(401, 'The access key is invalid.');
+    if (!owner) throw new RequestError(401, 'error.accessKeyInvalid');
     return owner.subject;
   }
   async session(token: string) {
     const session = await this.db.get('sessions', hash(token), sessionSchema);
     if (!session || session.expiresAt <= this.now())
-      throw new RequestError(401, 'Sign in again to access this space.');
+      throw new RequestError(401, 'error.spaceSignIn');
     return session.subject;
   }
   async logout(token: string) {

@@ -14,6 +14,7 @@ import {
   assessRecords,
   duplicateIngredients,
 } from '../src/application/advisor';
+import { english } from '../src/i18n';
 import { createDemo } from '../src/application/demo';
 import { fixture, medicineInput, mutate, now } from './fixtures';
 
@@ -123,7 +124,9 @@ describe('inventory and consumption', () => {
       }),
     ).toThrow('already');
     expect(
-      healthTimeline(corrected).some((event) => event.kind === 'correction'),
+      healthTimeline(corrected, english).some(
+        (event) => event.kind === 'correction',
+      ),
     ).toBe(true);
   });
   it('discards stock without erasing the batch or dose history', () => {
@@ -188,7 +191,7 @@ describe('inventory and consumption', () => {
     state.batches[0]!.expiresOn = '2026-11-08';
     state.batches[0]!.quantity = 1;
     expect(
-      inventoryAlerts(state, '2026-11-09').map((item) => item.kind),
+      inventoryAlerts(state, english, '2026-11-09').map((item) => item.kind),
     ).toEqual(['expired', 'low-stock']);
     expect(medicineStock(state, medicineId, '2026-11-08').available).toBe(1);
     expect(medicineStock(state, medicineId, '2026-11-09').available).toBe(0);
@@ -269,7 +272,7 @@ describe('plans and episodes', () => {
     command.data.regimenId = planId;
     expect(() => mutate(changed, command)).toThrow('formulation changed');
     expect(
-      assessRecords(changed, now).findings.some(
+      assessRecords(changed, english, now).findings.some(
         (finding) => finding.code === 'changed-plan-formulation',
       ),
     ).toBe(true);
@@ -324,7 +327,7 @@ describe('plans and episodes', () => {
     expect(
       state.episodes.filter((episode) => !episode.resolvedAt),
     ).toHaveLength(1);
-    expect(healthTimeline(state, a)).toHaveLength(3);
+    expect(healthTimeline(state, english, a)).toHaveLength(3);
     expect(() =>
       mutate(
         state,
@@ -381,11 +384,13 @@ describe('safe informational checks', () => {
         { name: 'Other ingredient', amount: 2, unit: 'mg' as const, per: 1 },
       ],
     };
-    expect(duplicateIngredients([medicine, combination])).toHaveLength(1);
+    expect(duplicateIngredients([medicine, combination], english)).toHaveLength(
+      1,
+    );
   });
   it('abstains even when no obvious record conflicts exist', () => {
     const { state } = fixture();
-    const assessment = assessRecords(state, now);
+    const assessment = assessRecords(state, english, now);
     expect(assessment.outcome).toBe('abstain');
     expect(assessment.findings.map((item) => item.code)).toContain(
       'unknown-allergies',
@@ -396,14 +401,14 @@ describe('safe informational checks', () => {
     const { state } = fixture();
     state.medicines[0]!.labelChecked = false;
     expect(
-      assessRecords(state, now).findings.some(
+      assessRecords(state, english, now).findings.some(
         (item) => item.code === 'unverified-label',
       ),
     ).toBe(true);
-    expect(assessRecords(state, now, true).outcome).toBe('seek-help');
+    expect(assessRecords(state, english, now, true).outcome).toBe('seek-help');
   });
   it('keeps synthetic demo records separate and internally valid', () => {
-    const demo: State = createDemo(randomUUID, now);
+    const demo: State = createDemo(randomUUID, english, now);
     expect(validateState(demo).dataset).toBe('demo');
     expect(demo.medicines).toHaveLength(4);
     expect(emptyState(randomUUID()).medicines).toHaveLength(0);

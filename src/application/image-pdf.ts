@@ -7,6 +7,14 @@ export interface PdfPage {
   height: number;
 }
 
+/** PDF reads this hexadecimal UTF-16 form in every language. */
+function pdfText(value: string): string {
+  const units = Array.from({ length: value.length }, (_, index) =>
+    value.charCodeAt(index).toString(16).padStart(4, '0'),
+  );
+  return `<feff${units.join('')}>`;
+}
+
 /**
  * Wraps one JPEG per page in a PDF. Drawing the text as images keeps Chinese
  * and other medicine names readable without embedding a font for every script.
@@ -39,11 +47,10 @@ export function imagePdf(
       `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, index) => `${pageId(index)} 0 R`).join(' ')}] >>`,
     ),
   );
-  object(3, () =>
-    write(`<< /Title (${title.replace(/[^\x20-\x7e]|[\\()]/g, ' ')}) >>`),
-  );
+  object(3, () => write(`<< /Title ${pdfText(title)} >>`));
   pages.forEach((page, index) => {
     const id = pageId(index);
+    // i18n-exempt: PDF drawing commands
     const content = `q ${page.width} 0 0 ${page.height} 0 0 cm /Card Do Q`;
     object(id, () =>
       write(

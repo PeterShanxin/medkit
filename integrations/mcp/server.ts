@@ -19,6 +19,7 @@ import {
   timestampSchema,
   type State,
 } from '../../src/domain/model';
+import { english } from '../../src/i18n';
 import { AccessDenied, type Scope } from './grants';
 import { registerWriteTools, type AuthorizedWriter } from './writes';
 
@@ -174,7 +175,7 @@ export function createMcpServer(
         doseId: z.string().optional(),
       }),
     ),
-    (state, args) => healthTimeline(state).slice(0, args.limit),
+    (state, args) => healthTimeline(state, english).slice(0, args.limit),
   );
   register(
     'get_inventory_alerts',
@@ -192,7 +193,7 @@ export function createMcpServer(
         detail: z.string(),
       }),
     ),
-    (state) => inventoryAlerts(state),
+    (state) => inventoryAlerts(state, english),
   );
   register(
     'check_duplicate_ingredients',
@@ -218,6 +219,7 @@ export function createMcpServer(
               batch.quantity > 0,
           ),
         ),
+        english,
       ),
   );
   register(
@@ -251,7 +253,7 @@ export function createMcpServer(
       ),
       limitations: z.array(z.string()),
     }),
-    (state) => medicationContext(state),
+    (state) => medicationContext(state, english),
   );
   if (options) registerWriteTools(server, options.writer);
   return server;

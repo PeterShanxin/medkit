@@ -1,6 +1,7 @@
+import { userError } from '../i18n';
 import type { ConnectedService } from './connected-client';
 export async function startGitHubSignIn(_returnTo?: string): Promise<void> {
-  throw new Error('Open the hosted MedKit Web app to sign in with GitHub.');
+  throw userError('error.openHostedGitHub');
 }
 // The native app remains local. Connected accounts are currently supported in the hosted Web app.
 export async function restoreConnection(): Promise<ConnectedService | null> {
@@ -13,7 +14,7 @@ export async function signInConnection(
   _key: string,
   _snapshot?: string,
 ): Promise<void> {
-  throw new Error('Open the hosted MedKit Web app to connect.');
+  throw userError('error.openHosted');
 }
 export async function signOutConnection(
   beforeClear: () => void = () => {},

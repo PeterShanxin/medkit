@@ -1,3 +1,4 @@
+import { type Localizer } from '../i18n';
 import {
   localDate,
   roundQuantity,
@@ -63,7 +64,12 @@ export function cabinetRecords(state: State, query = '') {
   }));
 }
 
-export function inventoryAlerts(state: State, today = localDate()) {
+export function inventoryAlerts(
+  state: State,
+  i18n: Localizer,
+  today = localDate(),
+) {
+  const { tr, quantity } = i18n;
   return state.batches
     .filter(
       (batch) =>
@@ -90,19 +96,21 @@ export function inventoryAlerts(state: State, today = localDate()) {
         alerts.push({
           ...base,
           kind: 'expired',
-          detail: `Expired ${batch.expiresOn}`,
+          detail: tr('records.expiredOn', { date: batch.expiresOn }),
         });
       else if (batch.quantity > 0 && !batch.expiresOn)
         alerts.push({
           ...base,
           kind: 'unknown-expiry',
-          detail: 'Expiry date not recorded',
+          detail: tr('records.expiryNotRecorded'),
         });
       if (batch.quantity <= batch.lowStockAt)
         alerts.push({
           ...base,
           kind: 'low-stock',
-          detail: `${batch.quantity} ${medicine.unit} remaining`,
+          detail: tr('records.remaining', {
+            quantity: quantity(batch.quantity, medicine.unit),
+          }),
         });
       return alerts;
     });
@@ -121,6 +129,22 @@ export function recentDoses(state: State, limit = 30) {
   return [...state.doses]
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, limit);
+}
+
+/** Joins independent facts and leaves out the empty ones. */
+const facts = (...parts: (string | null | false)[]) =>
+  parts.filter(Boolean).join(' · ');
+
+function diagnosis(
+  item: State['consultations'][number],
+  { tr }: Localizer,
+): string {
+  return (
+    item.diagnosis &&
+    tr(`records.diagnosis_${item.diagnosisSource}`, {
+      diagnosis: item.diagnosis,
+    })
+  );
 }
 
 export interface TimelineEntry {
@@ -142,8 +166,10 @@ export interface TimelineEntry {
 
 export function healthTimeline(
   state: State,
+  i18n: Localizer,
   episodeId?: string,
 ): TimelineEntry[] {
+  const { tr, quantity } = i18n;
   const entries: TimelineEntry[] = [];
   for (const episode of state.episodes) {
     entries.push({
@@ -151,7 +177,7 @@ export function healthTimeline(
       kind: 'episode',
       at: episode.onsetAt,
       title: episode.title,
-      detail: 'Episode started',
+      detail: tr('records.episodeStarted'),
       episodeId: episode.id,
     });
     if (episode.resolvedAt)
@@ -160,7 +186,7 @@ export function healthTimeline(
         kind: 'recovery',
         at: episode.resolvedAt,
         title: episode.title,
-        detail: 'Marked recovered',
+        detail: tr('records.markedRecovered'),
         episodeId: episode.id,
       });
   }
@@ -170,7 +196,10 @@ export function healthTimeline(
       kind: 'symptom',
       at: observation.at,
       title: observation.symptom,
-      detail: `${observation.severity}${observation.notes ? ` · ${observation.notes}` : ''}`,
+      detail: facts(
+        tr(`records.severity_${observation.severity}`),
+        observation.notes,
+      ),
       episodeId: observation.episodeId,
     });
   for (const consultation of state.consultations)
@@ -178,8 +207,8 @@ export function healthTimeline(
       id: consultation.id,
       kind: 'consultation',
       at: consultation.at,
-      title: 'Consultation',
-      detail: `${consultation.notes}${consultation.diagnosis ? ` · ${consultation.diagnosis} (${consultation.diagnosisSource})` : ''}`,
+      title: tr('records.consultation'),
+      detail: facts(consultation.notes, diagnosis(consultation, i18n)),
       episodeId: consultation.episodeId,
     });
   for (const dose of state.doses) {
@@ -188,7 +217,12 @@ export function healthTimeline(
       kind: 'dose',
       at: dose.at,
       title: dose.medicine.name,
-      detail: `${dose.amount} ${dose.unit} · ${dose.outcome}${dose.voidedAt ? ' · corrected' : ''}${dose.notes ? ` · ${dose.notes}` : ''}`,
+      detail: facts(
+        quantity(dose.amount, dose.unit),
+        tr(`records.outcome_${dose.outcome}`),
+        dose.voidedAt && tr('records.corrected'),
+        dose.notes,
+      ),
       episodeId: dose.episodeId,
       doseId: dose.id,
     });
@@ -197,8 +231,15 @@ export function healthTimeline(
         id: `${dose.id}-correction`,
         kind: 'correction',
         at: dose.voidedAt,
-        title: `Correction: ${dose.medicine.name}`,
-        detail: `${dose.correctionReason}${dose.stockReturned ? ' · stock returned' : ' · stock unchanged'}`,
+        title: tr('records.correctionTitle', { medicine: dose.medicine.name }),
+        detail: facts(
+          dose.correctionReason,
+          tr(
+            dose.stockReturned
+              ? 'records.stockReturned'
+              : 'records.stockUnchanged',
+          ),
+        ),
         episodeId: dose.episodeId,
       });
   }
@@ -208,7 +249,7 @@ export function healthTimeline(
       kind: 'plan',
       at: plan.createdAt,
       title: plan.medicine.name,
-      detail: `Plan recorded · ${plan.instructions}`,
+      detail: facts(tr('records.planRecorded'), plan.instructions),
       episodeId: plan.episodeId,
     });
   return entries
@@ -218,6 +259,7 @@ export function healthTimeline(
 
 export function medicationContext(
   state: State,
+  i18n: Localizer,
   now = new Date().toISOString(),
 ) {
   const cutoff = Date.parse(now) - 7 * 24 * 60 * 60 * 1000;
@@ -230,60 +272,90 @@ export function medicationContext(
       (dose) => Date.parse(dose.at) >= cutoff,
     ),
     activeEpisodes: state.episodes.filter((episode) => !episode.resolvedAt),
-    alerts: inventoryAlerts(state, localDate(now)),
+    alerts: inventoryAlerts(state, i18n, localDate(now)),
     limitations: [
-      'Records may be incomplete.',
-      'A plan is not evidence of a dose taken.',
-      'These records do not establish medicine safety.',
+      i18n.tr('records.limitIncomplete'),
+      i18n.tr('records.limitPlan'),
+      i18n.tr('records.limitSafety'),
     ],
   };
 }
 
 export function consultationSummary(
   state: State,
+  i18n: Localizer,
   now = new Date().toISOString(),
 ): string {
-  const context = medicationContext(state, now);
+  const { tr, quantity, list, dateTime } = i18n;
+  const context = medicationContext(state, i18n, now);
   const allergies =
     state.profile.allergyStatus === 'recorded'
-      ? state.profile.allergies.join(', ')
+      ? list(state.profile.allergies)
       : state.profile.allergyStatus === 'none-known'
-        ? 'None known (user reported)'
-        : 'Not recorded';
+        ? tr('common.noneKnown')
+        : tr('common.notRecorded');
   return [
-    `MedKit consultation summary${state.dataset === 'demo' ? ' - SYNTHETIC DEMO' : ''}`,
-    `Prepared: ${new Date(now).toLocaleString()}`,
-    `Allergies: ${allergies}`,
-    `Health context: ${state.profile.riskStatus === 'recorded' ? state.profile.riskNotes : 'Not recorded'}`,
+    tr(state.dataset === 'demo' ? 'summary.sampleTitle' : 'summary.title'),
+    tr('summary.prepared', { time: dateTime(now) }),
+    tr('summary.allergies', { allergies }),
+    tr('summary.context', {
+      context:
+        state.profile.riskStatus === 'recorded'
+          ? state.profile.riskNotes
+          : tr('common.notRecorded'),
+    }),
     '',
-    'ACTIVE PLANS (instructions, not proof of consumption)',
-    ...context.activePlans.map(
-      (plan) =>
-        `${plan.medicine.name} · ${plan.amount} ${plan.unit} · ${plan.instructions} · ${plan.source}`,
+    tr('summary.plans'),
+    ...context.activePlans.map((plan) =>
+      facts(
+        plan.medicine.name,
+        quantity(plan.amount, plan.unit),
+        plan.instructions,
+        tr(`summary.source_${plan.source}`),
+      ),
     ),
-    ...(context.activePlans.length ? [] : ['None recorded.']),
+    ...(context.activePlans.length ? [] : [tr('summary.none')]),
     '',
-    'DOSE RECORDS - LAST 7 DAYS',
-    ...context.recentDoses.map(
-      (dose) =>
-        `${new Date(dose.at).toLocaleString()} · ${dose.medicine.name} · ${dose.amount} ${dose.unit} · ${dose.outcome}${dose.voidedAt ? ' · VOIDED' : ''}${dose.notes ? ` · ${dose.notes}` : ''}`,
+    tr('summary.doses'),
+    ...context.recentDoses.map((dose) =>
+      facts(
+        dateTime(dose.at),
+        dose.medicine.name,
+        quantity(dose.amount, dose.unit),
+        tr(`records.outcome_${dose.outcome}`),
+        dose.voidedAt && tr('summary.voided'),
+        dose.notes,
+      ),
     ),
-    ...(context.recentDoses.length ? [] : ['None recorded.']),
+    ...(context.recentDoses.length ? [] : [tr('summary.none')]),
     '',
-    'HEALTH EPISODES',
-    ...state.episodes.map(
-      (episode) =>
-        `${episode.title} · ${episode.onsetAt.slice(0, 10)} · ${episode.resolvedAt ? `recovered ${episode.resolvedAt.slice(0, 10)}` : 'active'}${episode.notes ? ` · ${episode.notes}` : ''}`,
+    tr('summary.episodes'),
+    ...state.episodes.map((episode) =>
+      facts(
+        episode.title,
+        episode.onsetAt.slice(0, 10),
+        episode.resolvedAt
+          ? tr('summary.recovered', { date: episode.resolvedAt.slice(0, 10) })
+          : tr('summary.active'),
+        episode.notes,
+      ),
     ),
-    ...state.observations.map(
-      (item) =>
-        `${new Date(item.at).toLocaleString()} · ${item.symptom} · ${item.severity}${item.notes ? ` · ${item.notes}` : ''}`,
+    ...state.observations.map((item) =>
+      facts(
+        dateTime(item.at),
+        item.symptom,
+        tr(`records.severity_${item.severity}`),
+        item.notes,
+      ),
     ),
-    ...state.consultations.map(
-      (item) =>
-        `${new Date(item.at).toLocaleString()} · Consultation: ${item.notes}${item.diagnosis ? ` · ${item.diagnosis} (${item.diagnosisSource})` : ''}`,
+    ...state.consultations.map((item) =>
+      facts(
+        dateTime(item.at),
+        tr('summary.consultation', { notes: item.notes }),
+        diagnosis(item, i18n),
+      ),
     ),
     '',
-    'User-maintained records. Missing information does not mean no risk. Review with your clinician.',
+    tr('summary.limits'),
   ].join('\n');
 }

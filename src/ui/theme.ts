@@ -50,6 +50,7 @@ export function useTheme() {
   };
 }
 
+// i18n-exempt: font names
 export const fonts = {
   regular: 'DM Sans',
   medium: 'DM Sans Medium',

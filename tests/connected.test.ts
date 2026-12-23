@@ -1,3 +1,4 @@
+import { english } from '../src/i18n';
 import { openDatabase } from '../integrations/server/sqlite';
 import { z } from 'zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -214,7 +215,7 @@ describe('connected record integrity', () => {
       'Synthetic test record\nAssistant read the label as OTC (unverified): Package shows OTC, licence H13023693',
     );
     expect(
-      describeChange(change, state).details.find(
+      describeChange(change, state, english).details.find(
         (d) => d.label === 'Label classification',
       )?.value,
     ).toContain('licence H13023693');

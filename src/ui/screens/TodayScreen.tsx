@@ -26,6 +26,7 @@ import {
   ResolveForm,
 } from '../forms/EpisodeForm';
 import { MedicineForm } from '../forms/MedicineForm';
+import { useI18n } from '../language';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
 import { useTheme } from '../theme';
@@ -34,6 +35,8 @@ import { Timeline } from '../Timeline';
 export function TodayScreen() {
   const { state, setMode, mode } = useRecords();
   const t = useTheme();
+  const i18n = useI18n();
+  const { language, tr, list, quantity } = i18n;
   const [dialog, setDialog] = useState<'dose' | 'episode' | 'medicine' | null>(
     null,
   );
@@ -43,22 +46,22 @@ export function TodayScreen() {
   if (!state) return null;
   const episodes = state.episodes.filter((episode) => !episode.resolvedAt);
   const plans = activeMedications(state);
-  const alerts = inventoryAlerts(state);
-  const entries = healthTimeline(state).slice(0, 4);
+  const alerts = inventoryAlerts(state, i18n);
+  const entries = healthTimeline(state, i18n).slice(0, 4);
   const cabinet = state.medicines.filter((medicine) => !medicine.archived);
   const isNew = !cabinet.length && !state.episodes.length;
   return (
     <>
-      <PageHeading title="Today">
+      <PageHeading title={tr('shell.today')}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           <Button
-            label="Record a dose"
+            label={tr('common.recordDose')}
             icon={Plus}
             onPress={() => setDialog(cabinet.length ? 'dose' : 'medicine')}
           />
           {(!!cabinet.length || !!state.doses.length) && (
             <Button
-              label="Medication card"
+              label={tr('common.medicationCard')}
               kind="secondary"
               onPress={() => router.push('/card')}
             />
@@ -90,8 +93,12 @@ export function TodayScreen() {
                   marginBottom: 22,
                 }}
               >
-                <Copy size={10} weight="bold" style={{ letterSpacing: 1.7 }}>
-                  LOOKING AFTER YOU
+                <Copy
+                  size={10}
+                  weight="bold"
+                  style={{ letterSpacing: language === 'en' ? 1.7 : 0 }}
+                >
+                  {tr('today.lookingAfterYou')}
                 </Copy>
                 <Sprout size={24} color={t.accent} strokeWidth={1.4} />
               </View>
@@ -106,18 +113,21 @@ export function TodayScreen() {
                 {state.observations
                   .filter((item) => item.episodeId === episodes[0]!.id)
                   .slice(-1)
-                  .map((item) => `${item.symptom} · ${item.severity}`)
-                  .join('') || 'No symptom update yet'}
+                  .map(
+                    (item) =>
+                      `${item.symptom} · ${tr(`today.severity_${item.severity}`)}`,
+                  )
+                  .join('') || tr('today.noSymptoms')}
               </Copy>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 <Button
-                  label="Update symptoms"
+                  label={tr('common.updateSymptoms')}
                   kind="primary"
                   small
                   onPress={() => setObserve(episodes[0]!)}
                 />
                 <Button
-                  label="Mark recovered"
+                  label={tr('common.markRecovered')}
                   icon={Check}
                   kind="quiet"
                   small
@@ -126,7 +136,9 @@ export function TodayScreen() {
               </View>
               {episodes.length > 1 && (
                 <Button
-                  label={`View all ${episodes.length} active episodes`}
+                  label={tr('today.viewActiveEpisodes', {
+                    count: episodes.length,
+                  })}
                   kind="quiet"
                   onPress={() => router.push('/history')}
                 />
@@ -140,17 +152,19 @@ export function TodayScreen() {
                 weight="display"
                 style={{ lineHeight: t.compact ? 39 : 48, marginTop: 20 }}
               >
-                {isNew
-                  ? 'A little care.\nAll in one place.'
-                  : 'Space for your\neveryday health.'}
+                {isNew ? tr('today.welcomeHeadline') : tr('today.calmHeadline')}
               </Copy>
               <Copy muted size={14} style={{ marginTop: 14, marginBottom: 20 }}>
                 {isNew
-                  ? 'Start with what’s in your medicine cabinet.'
-                  : 'No active episodes recorded.'}
+                  ? tr('today.welcomeDetail')
+                  : tr('today.noActiveEpisodes')}
               </Copy>
               <Button
-                label={isNew ? 'Add your first medicine' : 'Start an episode'}
+                label={
+                  isNew
+                    ? tr('today.addFirstMedicine')
+                    : tr('today.startEpisode')
+                }
                 icon={Plus}
                 kind="primary"
                 onPress={() => setDialog(isNew ? 'medicine' : 'episode')}
@@ -164,10 +178,10 @@ export function TodayScreen() {
             minWidth: t.compact ? undefined : 250,
           }}
         >
-          <SectionTitle title="Your cabinet">
+          <SectionTitle title={tr('today.yourCabinet')}>
             <Link href="/cabinet" asChild>
               <Pressable
-                accessibilityLabel="Open cabinet"
+                accessibilityLabel={tr('today.openCabinet')}
                 style={{ padding: 10 }}
               >
                 <ArrowUpRight size={19} color={t.muted} />
@@ -186,7 +200,9 @@ export function TodayScreen() {
               {cabinet.length}
             </Copy>
             <Copy muted size={14}>
-              {cabinet.length === 1 ? 'medicine' : 'medicines'}
+              {cabinet.length === 1
+                ? tr('today.medicine')
+                : tr('today.medicines')}
             </Copy>
           </View>
           {alerts.length ? (
@@ -227,15 +243,13 @@ export function TodayScreen() {
             ))
           ) : (
             <Copy muted size={13}>
-              {cabinet.length
-                ? 'No expiry or stock alerts in your recorded batches.'
-                : 'Names, ingredients, stock, and expiry. Ready when you need them.'}
+              {cabinet.length ? tr('today.noAlerts') : tr('today.emptyCabinet')}
             </Copy>
           )}
           {isNew && mode === 'personal' && (
             <View style={{ marginTop: 17 }}>
               <Button
-                label="Explore sample data"
+                label={tr('common.exploreSample')}
                 icon={ArrowRight}
                 kind="quiet"
                 onPress={() => setMode('demo')}
@@ -248,9 +262,9 @@ export function TodayScreen() {
         style={{ flexDirection: t.width > 1200 ? 'row' : 'column', gap: 34 }}
       >
         <View style={{ flex: 1.15 }}>
-          <SectionTitle title="Medication plans">
+          <SectionTitle title={tr('plans.title')}>
             <Button
-              label="View all"
+              label={tr('today.viewAll')}
               kind="quiet"
               small
               onPress={() => router.push('/plans')}
@@ -284,14 +298,14 @@ export function TodayScreen() {
                 <View style={{ flex: 1, gap: 4 }}>
                   <Copy weight="medium">{plan.medicine.name}</Copy>
                   <Copy size={12} muted>
-                    {plan.amount} {plan.unit} ·{' '}
+                    {quantity(plan.amount, plan.unit)} ·{' '}
                     {plan.kind === 'as-needed'
-                      ? 'As needed'
-                      : plan.times.join(', ')}
+                      ? tr('common.asNeeded')
+                      : list(plan.times)}
                   </Copy>
                 </View>
                 <Button
-                  label="Record"
+                  label={tr('today.record')}
                   small
                   kind="secondary"
                   onPress={() => setDosePlan(plan)}
@@ -300,11 +314,11 @@ export function TodayScreen() {
             ))
           ) : (
             <Empty
-              title="No active plans"
-              detail="Keep your instructions here. Record doses separately when you take them."
+              title={tr('today.noPlans')}
+              detail={tr('today.noPlansDetail')}
               action={
                 <Button
-                  label="Add a plan"
+                  label={tr('today.addPlan')}
                   icon={Plus}
                   kind="quiet"
                   onPress={() => router.push('/plans')}
@@ -314,14 +328,14 @@ export function TodayScreen() {
           )}
           {!!recentDoses(state).length && (
             <Copy size={12} muted style={{ marginTop: 14 }}>
-              Only confirmed doses change your medication history.
+              {tr('today.confirmedDosesOnly')}
             </Copy>
           )}
         </View>
         <View style={{ flex: 1 }}>
-          <SectionTitle title="Recently recorded">
+          <SectionTitle title={tr('today.recent')}>
             <Button
-              label="History"
+              label={tr('shell.history')}
               kind="quiet"
               small
               onPress={() => router.push('/history')}
@@ -331,11 +345,11 @@ export function TodayScreen() {
             <Timeline entries={entries} />
           ) : (
             <Empty
-              title="Your story starts here"
-              detail="Episodes, symptom updates, and actual doses will form one connected timeline."
+              title={tr('today.noHistory')}
+              detail={tr('today.noHistoryDetail')}
               action={
                 <Button
-                  label="Start an episode"
+                  label={tr('today.startEpisode')}
                   kind="quiet"
                   icon={CirclePlus}
                   onPress={() => setDialog('episode')}
