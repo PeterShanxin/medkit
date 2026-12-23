@@ -54,13 +54,18 @@ const fields = new Map<PropertyKey, MessageKey>([
   ['onsetAt', 'error.field_at'],
 ]);
 
+const ingredientFields = new Map<PropertyKey, MessageKey>([
+  ['name', 'error.field_ingredient'],
+  ['amount', 'error.field_strength'],
+]);
+
 function fieldMessage(issue: ZodError['issues'][number]): Message {
   const path = issue.path.filter((part) => typeof part !== 'number');
   const name = path.at(-1);
   const field =
-    path.includes('ingredients') && name === 'name'
-      ? 'error.field_ingredient'
-      : name !== undefined && fields.get(name);
+    name !== undefined &&
+    ((path.includes('ingredients') && ingredientFields.get(name)) ||
+      fields.get(name));
   if (!field) return message('error.checkFields');
   const params = { field: { key: field } };
   if (issue.code === 'too_small' && issue.origin === 'string')
@@ -72,12 +77,21 @@ function fieldMessage(issue: ZodError['issues'][number]): Message {
 
 /** Finds the message to show for a caught error. Unknown errors use the fallback. */
 export function errorMessage(cause: unknown, fallback: MessageKey): Message {
-  if (cause instanceof UserError) return cause.detail;
+  return cause instanceof UserError
+    ? cause.detail
+    : message(fallback as 'error.checkFields');
+}
+
+/** The same for a form, where a failed check is about something the person entered. */
+export function formErrorMessage(
+  cause: unknown,
+  fallback: MessageKey,
+): Message {
   if (cause instanceof ZodError) {
     for (const issue of cause.issues)
       if (issue.code === 'custom' && issue.params?.key)
         return message(issue.params.key as ErrorKey);
     if (cause.issues[0]) return fieldMessage(cause.issues[0]);
   }
-  return message(fallback as 'error.checkFields');
+  return errorMessage(cause, fallback);
 }

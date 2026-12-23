@@ -19,7 +19,7 @@ import {
   Toggle,
   TwoColumns,
 } from '../components';
-import { splitList } from '../format';
+import { editList, parseNumberInput, plainInput } from '../format';
 import { useI18n } from '../language';
 import { useRecords, uuid } from '../store';
 
@@ -32,6 +32,8 @@ const units: Unit[] = [
   'drop',
   'application',
 ];
+
+const strengthUnits = ['mg', 'mcg', 'g', 'IU', '%'] as const;
 
 export function MedicineForm({
   medicine,
@@ -58,7 +60,8 @@ export function MedicineForm({
   const [expiry, setExpiry] = useState('');
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState(medicine?.notes ?? '');
-  const [aliases, setAliases] = useState(list(medicine?.aliases ?? []));
+  const [savedAliases] = useState(() => list(medicine?.aliases ?? []));
+  const [aliases, setAliases] = useState(savedAliases);
   const [classification, setClassification] = useState(
     medicine?.classification ?? 'unknown',
   );
@@ -87,15 +90,16 @@ export function MedicineForm({
               unit,
               notes,
               labelChecked: checked,
-              aliases: splitList(aliases),
+              aliases: editList(aliases, savedAliases, medicine?.aliases ?? []),
               classification,
               classificationSource,
               ingredients: ingredients
                 .filter((item) => item.name.trim() || item.amount)
                 .map((item) => ({
                   ...item,
-                  amount: item.amount === '' ? null : Number(item.amount),
-                  per: Number(item.per),
+                  amount:
+                    item.amount === '' ? null : parseNumberInput(item.amount),
+                  per: parseNumberInput(item.per),
                 })),
             },
           },
@@ -106,8 +110,8 @@ export function MedicineForm({
             id: uuid(),
             data: {
               medicineId: id,
-              quantity: Number(quantity),
-              expiresOn: expiry || null,
+              quantity: parseNumberInput(quantity),
+              expiresOn: plainInput(expiry) || null,
               acquiredOn: null,
               location,
               lowStockAt: 5,
@@ -209,9 +213,9 @@ export function MedicineForm({
                       ),
                     );
                   }}
-                  options={['mg', 'mcg', 'g', 'IU', '%'].map((value) => ({
+                  options={strengthUnits.map((value) => ({
                     value,
-                    label: value,
+                    label: tr(`forms.strengthUnit_${value}`),
                   }))}
                 />
               </View>
@@ -364,10 +368,10 @@ export function BatchForm({
         if (!batch && !quantity.trim()) throw userError('error.enterQuantity');
         if (!low.trim()) throw userError('error.enterThreshold');
         const data = {
-          expiresOn: expiry || null,
-          acquiredOn: acquired || null,
+          expiresOn: plainInput(expiry) || null,
+          acquiredOn: plainInput(acquired) || null,
           location,
-          lowStockAt: Number(low),
+          lowStockAt: parseNumberInput(low),
         };
         await run(
           [
@@ -379,7 +383,7 @@ export function BatchForm({
                   data: {
                     ...data,
                     medicineId: medicine.id,
-                    quantity: Number(quantity),
+                    quantity: parseNumberInput(quantity),
                   },
                 },
           ],

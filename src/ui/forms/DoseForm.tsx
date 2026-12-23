@@ -5,6 +5,7 @@ import { Choice, Copy, Field, FormDialog, Notice, Toggle } from '../components';
 import { useI18n } from '../language';
 import { useRecords, uuid } from '../store';
 import {
+  parseNumberInput,
   formatDateTimeInput,
   parseDateTimeInput,
   tryDateTime,
@@ -60,7 +61,7 @@ export function DoseForm({
                 batchId: batchId || null,
                 regimenId: plan?.id ?? null,
                 episodeId: episodeId || null,
-                amount: Number(amount),
+                amount: parseNumberInput(amount),
                 unit: medicine.unit,
                 at: parseDateTimeInput(at),
                 outcome,
@@ -210,7 +211,7 @@ export function CorrectDoseForm({
     >
       <Copy>
         {dose.medicine.name} · {quantity(dose.amount, dose.unit)} ·{' '}
-        {tr(`forms.correctedOutcome_${dose.outcome}`)}
+        {tr(`records.outcome_${dose.outcome}`)}
       </Copy>
       <Notice>{tr('forms.correctionNotice')}</Notice>
       <Field

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { userError } from '../../i18n';
 import { localDate } from '../../domain/model';
 import { Choice, Copy, Field, FormDialog } from '../components';
-import { splitList } from '../format';
+import { parseNumberInput, plainInput, splitList } from '../format';
 import { useI18n } from '../language';
 import { useRecords, uuid } from '../store';
 
@@ -42,16 +42,13 @@ export function PlanForm({
               id: uuid(),
               data: {
                 medicineId: medicine.id,
-                amount: Number(amount),
+                amount: parseNumberInput(amount),
                 unit: medicine.unit,
                 instructions,
                 kind: kind as 'scheduled' | 'as-needed',
-                times:
-                  kind === 'scheduled'
-                    ? splitList(times.replaceAll('：', ':'))
-                    : [],
-                startOn,
-                endOn: endOn || null,
+                times: kind === 'scheduled' ? splitList(plainInput(times)) : [],
+                startOn: plainInput(startOn),
+                endOn: plainInput(endOn) || null,
                 source: source as 'user' | 'clinician',
                 episodeId: episodeId || null,
               },

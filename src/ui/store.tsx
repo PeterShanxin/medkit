@@ -55,7 +55,7 @@ export function StoreProvider({ children }: React.PropsWithChildren) {
       ? `medkit-demo-${language}`
       : `medkit-${mode}`;
   return (
-    <SessionProvider key={name} name={name} mode={mode} setMode={setMode}>
+    <SessionProvider key={mode} name={name} mode={mode} setMode={setMode}>
       {children}
     </SessionProvider>
   );
@@ -88,6 +88,7 @@ function SessionProvider({
   useEffect(() => {
     let active = true;
     let current: RecordsService | undefined;
+    setService(null);
     setProblem([]);
     void (async () => {
       const connected = mode === 'personal' ? await restoreConnection() : null;

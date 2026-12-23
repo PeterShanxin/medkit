@@ -7,11 +7,22 @@ export function splitList(value: string): string[] {
     .map((item) => item.trim())
     .filter(Boolean);
 }
+/** Keeps saved entries as they are when the person did not change the text. */
+export function editList(text: string, shown: string, saved: string[]) {
+  return text === shown ? saved : splitList(text);
+}
+/** Chinese keyboards can enter full-width digits, colons and spaces. */
+export function plainInput(value: string): string {
+  return value.normalize('NFKC').trim();
+}
+export const parseNumberInput = (value: string) => Number(plainInput(value));
+
 export function formatDateTimeInput(date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
-export function parseDateTimeInput(value: string): string {
+export function parseDateTimeInput(typed: string): string {
+  const value = plainInput(typed);
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(value))
     throw userError('error.dateTimeFormat');
   const date = new Date(value.replace(' ', 'T'));

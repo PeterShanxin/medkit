@@ -1,4 +1,4 @@
-import { type Language, type Localizer } from '../i18n';
+import { toDate, type Language, type Localizer } from '../i18n';
 import {
   localDate,
   type Dose,
@@ -38,14 +38,13 @@ export interface MedicationCard {
 }
 
 /** Dates on the card follow the card's own language, not the device. */
-const cardLocales: Record<Language, string> = { en: 'en-GB' };
+const cardLocales: Record<Language, string> = {
+  en: 'en-GB',
+  'zh-CN': 'zh-CN',
+};
 
 function cardDate(value: string | Date, { language }: Localizer): string {
-  const date =
-    typeof value === 'string' && value.length === 10
-      ? new Date(`${value}T12:00:00`)
-      : new Date(value);
-  return date.toLocaleDateString(cardLocales[language], {
+  return toDate(value).toLocaleDateString(cardLocales[language], {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

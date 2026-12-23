@@ -115,7 +115,7 @@ export function TodayScreen() {
                   .slice(-1)
                   .map(
                     (item) =>
-                      `${item.symptom} · ${tr(`today.severity_${item.severity}`)}`,
+                      `${item.symptom} · ${tr(`records.severity_${item.severity}`)}`,
                   )
                   .join('') || tr('today.noSymptoms')}
               </Copy>
@@ -261,7 +261,7 @@ export function TodayScreen() {
       <View
         style={{ flexDirection: t.width > 1200 ? 'row' : 'column', gap: 34 }}
       >
-        <View style={{ flex: 1.15 }}>
+        <View style={t.width > 1200 && { flex: 1.15 }}>
           <SectionTitle title={tr('plans.title')}>
             <Button
               label={tr('today.viewAll')}
@@ -332,7 +332,7 @@ export function TodayScreen() {
             </Copy>
           )}
         </View>
-        <View style={{ flex: 1 }}>
+        <View style={t.width > 1200 && { flex: 1 }}>
           <SectionTitle title={tr('today.recent')}>
             <Button
               label={tr('shell.history')}

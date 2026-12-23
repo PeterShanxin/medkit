@@ -1,4 +1,5 @@
 import * as en from './en';
+import * as zhCN from './zh-CN';
 
 /** English is the source catalog. Every other language must match its keys. */
 export type English = typeof en;
@@ -14,9 +15,6 @@ type Entry<K extends MessageKey> = K extends `${infer N}.${infer M}`
       : never
     : never
   : never;
-type Text<E> = E extends { one: infer One; other: infer Other }
-  ? One | Other
-  : E;
 type Names<T> = T extends `${string}{${infer Name}}${infer Rest}`
   ? Name | Names<Rest>
   : never;
@@ -25,7 +23,7 @@ export type ParamValue = string | number | { key: MessageKey };
 export type Params = Record<string, ParamValue>;
 /** Placeholder names of a message, read from its English text. */
 export type ParamsOf<K extends MessageKey> = Record<
-  Names<Text<Entry<K>>>,
+  Names<Entry<K>>,
   ParamValue
 >;
 export type ParamArgs<K extends MessageKey> = [keyof ParamsOf<K>] extends [
@@ -34,17 +32,18 @@ export type ParamArgs<K extends MessageKey> = [keyof ParamsOf<K>] extends [
   ? []
   : [params: ParamsOf<K>];
 
-/** English messages with a `count` may differ for one item. */
-export type MessageText = string | { one: string; other: string };
 export type Translation = {
-  [N in Namespace]: { [M in keyof English[N]]: MessageText };
+  [N in Namespace]: { [M in keyof English[N]]: string };
 };
 
-export const catalogs = { en } satisfies Record<string, Translation>;
+export const catalogs = { en, 'zh-CN': zhCN } satisfies Record<
+  string,
+  Translation
+>;
 export type Language = keyof typeof catalogs;
 export const languages = Object.keys(catalogs) as Language[];
 
-export function messageText(language: Language, key: MessageKey): MessageText {
+export function messageText(language: Language, key: MessageKey): string {
   const [namespace, name] = key.split('.') as [Namespace, never];
   return (catalogs[language] as Translation)[namespace][name];
 }
@@ -59,13 +58,7 @@ export function isMessageKey(value: string): value is MessageKey {
   );
 }
 
-export function placeholders(text: MessageText): string[] {
-  const texts = typeof text === 'string' ? [text] : [text.one, text.other];
-  return [
-    ...new Set(
-      texts.flatMap((value) =>
-        [...value.matchAll(/\{(\w+)\}/g)].map((match) => match[1]!),
-      ),
-    ),
-  ].sort();
+export function placeholders(text: string): string[] {
+  const names = [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]!);
+  return [...new Set(names)].sort();
 }

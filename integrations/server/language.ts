@@ -6,9 +6,7 @@ import {
   matchLanguage,
   type Localizer,
 } from '../../src/i18n';
-
-/** Set by the Web app when a person chooses a language there. */
-const languageCookie = /(?:^|;\s*)medkit_language=([^;]*)/;
+import { readCookie } from './cookies';
 
 function acceptedLanguages(header = ''): string[] {
   return header
@@ -27,7 +25,8 @@ function acceptedLanguages(header = ''): string[] {
 
 /** The language for a page or error shown in this browser. */
 export function requestLocalizer(req: Request): Localizer {
-  const chosen = languageCookie.exec(req.headers.cookie ?? '')?.[1];
+  // The Web app sets this cookie while a language is chosen there.
+  const chosen = readCookie(req, 'medkit_language');
   const language =
     languages.find((item) => item === chosen) ??
     matchLanguage(acceptedLanguages(req.headers['accept-language']));

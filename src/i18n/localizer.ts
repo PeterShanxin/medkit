@@ -43,36 +43,33 @@ function render(
   key: MessageKey,
   params: Params = {},
 ): string {
-  const entry = messageText(language, key);
-  const text =
-    typeof entry === 'string'
-      ? entry
-      : params.count === 1
-        ? entry.one
-        : entry.other;
   // One pass over the message, so braces inside a person's own text stay as typed.
-  return text.replace(/\{(\w+)\}/g, (placeholder, name: string) => {
-    if (!Object.hasOwn(params, name)) return placeholder;
-    const value = params[name]!;
-    return typeof value === 'object'
-      ? render(language, value.key)
-      : String(value);
-  });
+  return messageText(language, key).replace(
+    /\{(\w+)\}/g,
+    (placeholder, name: string) => {
+      if (!Object.hasOwn(params, name)) return placeholder;
+      const value = params[name]!;
+      return typeof value === 'object'
+        ? render(language, value.key)
+        : String(value);
+    },
+  );
 }
 
 /** A date without a time means that day everywhere, so it is read as local noon. */
-const toDate = (value: string | Date) =>
+export const toDate = (value: string | Date) =>
   typeof value === 'string' && value.length === 10
     ? new Date(`${value}T12:00:00`)
     : new Date(value);
 
-function deviceLocale(): string | undefined {
+function dateLocale(language: Language): string | undefined {
+  if (language !== 'en') return language;
   const device = Intl.DateTimeFormat().resolvedOptions().locale;
   return device.toLowerCase().startsWith('en') ? undefined : 'en-GB';
 }
 
 function createLocalizer(language: Language): Localizer {
-  const locale = deviceLocale();
+  const locale = dateLocale(language);
   const tr = (key: MessageKey, params?: Params) =>
     render(language, key, params);
   const unit = (value: Unit) => tr(`common.unit_${value}`);

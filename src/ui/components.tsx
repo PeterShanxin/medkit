@@ -13,8 +13,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Check, ChevronDown, X, type LucideIcon } from 'lucide-react-native';
-import { fonts, useTheme } from './theme';
-import { errorMessage, type Message } from '../i18n';
+import { fontStyle, useTheme } from './theme';
+import { formErrorMessage, type Message } from '../i18n';
 import { useI18n } from './language';
 import { hasConnection } from '../storage/connection';
 import { useRecords, uuid } from './store';
@@ -42,7 +42,7 @@ export function Copy({
       accessibilityRole={heading ? 'header' : undefined}
       selectable={selectable}
       style={{
-        fontFamily: fonts[weight],
+        ...fontStyle(weight),
         fontSize: size,
         lineHeight: size * 1.45,
         color: muted ? t.muted : t.ink,
@@ -192,7 +192,7 @@ export function Field({
         secureTextEntry={secure}
         autoCorrect={!secure}
         style={{
-          fontFamily: fonts.regular,
+          ...fontStyle('regular'),
           fontSize: 16,
           color: t.ink,
           borderWidth: 1,
@@ -443,7 +443,7 @@ export function FormDialog({
       await onSubmit(edit);
       onClose();
     } catch (cause) {
-      setError(errorMessage(cause, 'error.notSaved'));
+      setError(formErrorMessage(cause, 'error.notSaved'));
     } finally {
       setSaving(false);
     }

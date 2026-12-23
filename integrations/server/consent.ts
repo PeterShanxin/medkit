@@ -51,7 +51,7 @@ export async function consentPage(
   );
 }
 
-/** A browser that opened a connection page gets a readable page instead of JSON. */
+/** For a browser that opened a connection page which failed. */
 export function consentErrorPage(message: string, i18n: Localizer) {
   return page(
     i18n,

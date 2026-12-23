@@ -11,11 +11,13 @@ export {
   localizer,
   matchLanguage,
   message,
+  toDate,
   type Localizer,
   type Message,
 } from './localizer';
 export {
   errorMessage,
+  formErrorMessage,
   rule,
   userError,
   UserError,

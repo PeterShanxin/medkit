@@ -27,9 +27,10 @@ const sources = [
         .map((name) => path.join(entry, String(name)))
         .filter((name) => /\.tsx?$/.test(name)),
 );
-/** Server modules take message keys by type; the rendered page is tested with the server. */
+/** Other server modules answer programs, and take the text for people as message keys. */
 const interfaceSources = sources.filter(
-  (file) => !file.startsWith('integrations'),
+  (file) =>
+    !file.startsWith('integrations') || file.endsWith('server/consent.ts'),
 );
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 const keysOf = (language: Language) =>
@@ -46,10 +47,7 @@ describe('message catalogs', () => {
       expect(keysOf(language).sort()).toEqual([...keys].sort());
       for (const key of keys) {
         const text = messageText(language, key);
-        for (const value of typeof text === 'string'
-          ? [text]
-          : [text.one, text.other])
-          expect(value.trim() || key.endsWith('Separator'), key).toBeTruthy();
+        expect(text.trim() || key.endsWith('Separator'), key).toBeTruthy();
         expect({ key, names: placeholders(text) }).toEqual({
           key,
           names: placeholders(messageText('en', key)),
@@ -64,13 +62,25 @@ describe('message catalogs', () => {
       read('src/i18n/errors.ts') +
       read('src/i18n/localizer.ts');
     // `records.outcome_${value}` uses every message that starts with records.outcome_
-    const prefixes = [...code.matchAll(/`([a-z]+\.\w*)\$\{/g)].map(
+    const prefixes = [...code.matchAll(/`([a-z]+\.\w+)\$\{/g)].map(
       (match) => match[1]!,
     );
+    // A change description adds the namespace itself: add('medicine', …)
+    const descriptions = read('src/application/connected/changes.ts');
+    const inDescription = (key: string) => {
+      const [namespace, name = ''] = key.split('.');
+      return (
+        namespace === 'review' &&
+        (descriptions.includes(`'${name}'`) ||
+          (name.startsWith('title_dose_') &&
+            descriptions.includes('`title_dose_$')))
+      );
+    };
     expect(
       keys.filter(
         (key) =>
           !code.includes(`'${key}'`) &&
+          !inDescription(key) &&
           !prefixes.some((prefix) => key.startsWith(prefix)),
       ),
     ).toEqual([]);
@@ -84,23 +94,43 @@ describe('hard-coded text', () => {
     ).toEqual([]);
   });
 
-  it.each([
+  it.each<[string, string, number?]>([
     ['<Copy>Hello</Copy>', 'Hello'],
     ['<Copy>你好</Copy>', '你好'],
     ['<Copy>{ready ? "All done" : value}</Copy>', 'All done'],
     ['<Button label="Go" />', 'Go'],
     ['<Button label={`Open ${name}`} />', 'Open'],
+    ['<Copy>{`${count} days`}</Copy>', 'days'],
+    ['<Copy>{count + " left"}</Copy>', 'left'],
+    ['<Copy>{late ? "overdue" : value}</Copy>', 'overdue'],
+    ['<Copy>{"OK"}</Copy>', 'OK'],
+    ['<Button label={name ?? "none"} />', 'none'],
+    ['<Button accessibilityLabel={open && "close"} />', 'close'],
+    ['<img alt="card" />', 'card'],
+    ['<p aria-label="card" />', 'card'],
+    ['const page = `<p class="note">Connect ${name}</p>`', 'Connect'],
+    ['throw new Error("failed")', 'failed'],
     ['throw new Error("Enter a quantity.")', 'Enter a quantity.'],
+    ['setNotice({ text: "saved" })', 'saved'],
+    ['const text = "DELETE all your records"', 'DELETE all your records'],
+    [
+      '// i18n-exempt: too wide\nfunction show() { return "Your records" }',
+      'Your records',
+      2,
+    ],
     ['const options = [{ value: "a", label: "mild" }]', 'mild'],
-  ])('is found in %s', (code, text) => {
+  ])('is found in %s', (code, text, line = 1) => {
     expect(findHardcodedText('sample.tsx', code)).toEqual([
-      { file: 'sample.tsx', line: 1, text },
+      { file: 'sample.tsx', line, text },
     ]);
   });
 
   it.each([
     '<Copy>{tr("today.title")}</Copy>',
     '<Copy>medkit</Copy>',
+    'const page = `<p>medkit</p><h1 class="title">${title}</h1>`',
+    '<Copy>{status === "open" ? value : null}</Copy>',
+    'db.prepare("DELETE FROM entries WHERE namespace = ?")',
     '<View style={{ flexDirection: "row" }} />',
     'import x from "./Some File"',
     '// i18n-exempt: a programming error\nthrow new Error("Provider is missing.")',

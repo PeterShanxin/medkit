@@ -5,7 +5,7 @@ import {
   type MedicationCard,
 } from '../../application/medication-card';
 import type { PdfPage } from '../../application/image-pdf';
-import { fonts } from '../theme';
+import { canvasFont, fonts } from '../theme';
 
 // Phone proportions, in CSS pixels and PDF points.
 const WIDTH = 390;
@@ -130,13 +130,13 @@ function layout(
   const text = (value: string, style: TextStyle) =>
     textBlock(context, value, style);
   const blocks: Block[] = [
-    text(tr('card.title'), { size: 30, font: fonts.display, after: 6 }),
+    text(tr('card.title'), { size: 30, weight: 'display', after: 6 }),
   ];
   if (card.sample)
     blocks.push(
       text(tr('card.sample'), {
         size: 13,
-        font: fonts.bold,
+        weight: 'bold',
         color: warning,
         after: 4,
       }),
@@ -144,7 +144,7 @@ function layout(
   blocks.push(
     text(tr('card.madeOn', { time: card.madeOn }), {
       size: 14,
-      font: fonts.medium,
+      weight: 'medium',
       after: 4,
     }),
     text(tr('card.source'), { size: 13, color: muted, after: 4 }),
@@ -166,7 +166,7 @@ function layout(
       const date = {
         ...text(day.date, {
           size: 13,
-          font: fonts.bold,
+          weight: 'bold',
           color: accent,
           before: 6,
           after: 2,
@@ -221,7 +221,7 @@ function sectionHeading(
   const parts = [
     textBlock(context, title, {
       size: 18,
-      font: fonts.bold,
+      weight: 'bold',
       color,
       width,
       x: MARGIN + 14,
@@ -253,7 +253,7 @@ function row(
   const left = [
     textBlock(context, medicine.name, {
       size: 16,
-      font: fonts.medium,
+      weight: 'medium',
       width,
       after: 1,
     }),
@@ -276,7 +276,7 @@ function row(
   const right = [
     textBlock(context, medicine.amount, {
       size: 16,
-      font: fonts.medium,
+      weight: 'medium',
       width: AMOUNT_WIDTH,
       right: true,
       after: 1,
@@ -310,7 +310,7 @@ function row(
 
 interface TextStyle {
   size: number;
-  font?: string;
+  weight?: keyof typeof fonts;
   color?: string;
   width?: number;
   x?: number;
@@ -325,7 +325,7 @@ function textBlock(
   style: TextStyle,
 ): Block {
   const { size, color = ink, width = INNER, x = MARGIN } = style;
-  const font = `${size}px "${style.font ?? fonts.regular}", sans-serif`;
+  const font = canvasFont(size, style.weight ?? 'regular', value);
   const lineHeight = Math.round(size * 1.4);
   context.font = font;
   const lines = wrap(context, value, width);
@@ -352,7 +352,7 @@ function space(height: number): Block {
   return { height, gap: true, draw() {} };
 }
 
-/** Breaks at spaces, between Chinese characters, and inside overlong words. */
+/** Breaks at spaces, between Chinese characters and inside overlong words, but not before closing punctuation. */
 function wrap(
   context: CanvasRenderingContext2D,
   value: string,
@@ -360,7 +360,7 @@ function wrap(
 ): string[] {
   const parts =
     value.match(
-      /\s+|[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]|[^\s\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]+/gu,
+      /\s+|（*[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF][、。，；：！？）]*|[^\s\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]+[、。，；：！？）]*/gu,
     ) ?? [];
   const lines: string[] = [];
   let current = '';

@@ -1,8 +1,5 @@
 export const today = {
   lookingAfterYou: 'LOOKING AFTER YOU',
-  severity_mild: 'mild',
-  severity_moderate: 'moderate',
-  severity_severe: 'severe',
   noSymptoms: 'No symptom update yet',
   viewActiveEpisodes: 'View all {count} active episodes',
   welcomeHeadline: 'A little care.\nAll in one place.',

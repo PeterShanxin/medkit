@@ -2,14 +2,13 @@ export const settings = {
   title: 'Your space',
   description: 'A few preferences. Full ownership of your records.',
   exported: 'The export was handed to your device. Keep copies private.',
-  exportFailed:
-    'The export could not be created. Your records have not changed. Try again.',
   safetyContext: 'Safety context',
   editContext: 'Edit context',
   riskNotRecorded: 'Other health context not recorded.',
-  appearance: 'Appearance',
+  languageAndAppearance: 'Language & appearance',
+  language: 'Language',
   theme: 'Theme',
-  themeSystem: 'Use device setting',
+  followDevice: 'Use device setting',
   themeLight: 'Light',
   themeDark: 'Dark',
   preferenceFailed: 'Your preference could not be saved. Try again.',
@@ -21,7 +20,6 @@ export const settings = {
   storageLimits:
     'Browser data can be removed by storage cleanup. Exports contain sensitive information. Save them privately and share only with people you trust.',
   exportAll: 'Export all records',
-  consultationSummary: 'Consultation summary',
   aiAccess: 'AI & external access',
   aiAccessConnected:
     'Manage authorized clients and review their proposed changes in Connections.',

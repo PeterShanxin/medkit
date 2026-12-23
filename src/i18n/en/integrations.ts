@@ -26,7 +26,7 @@ export const integrations = {
     "Claude is not registered for this MedKit website yet. Ask your host to add Claude's callback before you connect.",
   claudeGuide: 'Claude custom connector guide ↗',
   permissions:
-    'Read access is enough to ask about records. To prepare additions or corrections, also enable “Allow requests to add or correct records”. You can revoke access later in Connections.',
+    'Read access is enough to ask about records. To add or correct records, also enable “Allow adding and correcting records”. You can revoke access later in Connections.',
   stepAsk: '3. Ask in your message',
   selectMedkit:
     'In ChatGPT, select @MedKit. In Claude, make sure MedKit is turned on under + → Connectors.',

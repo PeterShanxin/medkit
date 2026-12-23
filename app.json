@@ -8,7 +8,10 @@
     "userInterfaceStyle": "automatic",
     "platforms": ["ios", "android", "web"],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "CFBundleLocalizations": ["en", "zh-Hans"]
+      }
     },
     "android": {
       "allowBackup": false

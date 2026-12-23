@@ -44,6 +44,7 @@ export const card = {
   periodLabel: 'Period',
   lastDays: 'Last {days} days',
   medicinesAtHome: 'Medicines at home',
+  cardLanguage: 'Card language',
   savePdf: 'Save as PDF',
   share: 'Share card',
   chooseSection: 'Choose at least one section to show.',

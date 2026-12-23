@@ -2,9 +2,8 @@ import { useState } from 'react';
 import { Link, router } from 'expo-router';
 import { View } from 'react-native';
 import { Download, Plus } from 'lucide-react-native';
-import { consultationSummary } from '../../application/queries';
 import { localDate, type State } from '../../domain/model';
-import { message, UserError, type Message } from '../../i18n';
+import { errorMessage, message, UserError, type Message } from '../../i18n';
 import { saveExport } from '../../storage/export-file';
 import {
   Button,
@@ -17,6 +16,8 @@ import {
   SectionTitle,
 } from '../components';
 import { ProfileForm } from '../forms/ProfileForm';
+import { SummaryForm } from '../forms/SummaryForm';
+import { AppLanguageChoice } from '../LanguageChoice';
 import { useI18n } from '../language';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
@@ -28,23 +29,24 @@ export function SettingsScreen() {
   const i18n = useI18n();
   const { tr, say, list } = i18n;
   const [profile, setProfile] = useState(false);
+  const [exportingSummary, setExportingSummary] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirm, setConfirm] = useState('');
   const [notice, setNotice] = useState<Message | null>(null);
   const [error, setError] = useState<Message | null>(null);
   if (!state) return null;
-  const exportData = async (summary: boolean) => {
+  const exportAll = async () => {
     try {
       setError(null);
       await saveExport(
-        `medkit-${summary ? 'consultation' : 'records'}-${localDate()}.${summary ? 'txt' : 'json'}`,
-        summary ? consultationSummary(state, i18n) : await exportRecords(),
-        summary ? 'text/plain' : 'application/json',
+        `medkit-records-${localDate()}.json`,
+        await exportRecords(),
+        'application/json',
         tr('common.exportTitle'),
       );
       setNotice(message('settings.exported'));
-    } catch {
-      setError(message('settings.exportFailed'));
+    } catch (cause) {
+      setError(errorMessage(cause, 'error.exportFailed'));
     }
   };
   return (
@@ -85,25 +87,28 @@ export function SettingsScreen() {
           </Copy>
         </Panel>
         <Panel>
-          <SectionTitle title={tr('settings.appearance')} />
-          <Choice
-            label={tr('settings.theme')}
-            value={state.preferences.theme}
-            onChange={(theme) =>
-              void run([
-                {
-                  type: 'preferences.save',
-                  id: state.profile.id,
-                  theme: theme as State['preferences']['theme'],
-                },
-              ]).catch(() => setError(message('settings.preferenceFailed')))
-            }
-            options={[
-              { value: 'system', label: tr('settings.themeSystem') },
-              { value: 'light', label: tr('settings.themeLight') },
-              { value: 'dark', label: tr('settings.themeDark') },
-            ]}
-          />
+          <SectionTitle title={tr('settings.languageAndAppearance')} />
+          <View style={{ gap: 18 }}>
+            <AppLanguageChoice />
+            <Choice
+              label={tr('settings.theme')}
+              value={state.preferences.theme}
+              onChange={(theme) =>
+                void run([
+                  {
+                    type: 'preferences.save',
+                    id: state.profile.id,
+                    theme: theme as State['preferences']['theme'],
+                  },
+                ]).catch(() => setError(message('settings.preferenceFailed')))
+              }
+              options={[
+                { value: 'system', label: tr('settings.followDevice') },
+                { value: 'light', label: tr('settings.themeLight') },
+                { value: 'dark', label: tr('settings.themeDark') },
+              ]}
+            />
+          </View>
         </Panel>
         <Panel>
           <SectionTitle title={tr('settings.records')} />
@@ -127,12 +132,12 @@ export function SettingsScreen() {
               label={tr('settings.exportAll')}
               icon={Download}
               kind="secondary"
-              onPress={() => void exportData(false)}
+              onPress={() => void exportAll()}
             />
             <Button
-              label={tr('settings.consultationSummary')}
+              label={tr('common.consultationSummary')}
               kind="quiet"
-              onPress={() => void exportData(true)}
+              onPress={() => setExportingSummary(true)}
             />
             <Button
               label={tr('common.medicationCard')}
@@ -198,6 +203,12 @@ export function SettingsScreen() {
           </View>
         )}
       </View>
+      {exportingSummary && (
+        <SummaryForm
+          onClose={() => setExportingSummary(false)}
+          onExported={() => setNotice(message('settings.exported'))}
+        />
+      )}
       {profile && <ProfileForm onClose={() => setProfile(false)} />}
       {deleting && (
         <FormDialog

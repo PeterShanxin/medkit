@@ -13,8 +13,9 @@ import { saveExport } from '../../storage/export-file';
 import { drawCard } from '../card/draw';
 import { Button, Choice, Copy, Notice, Panel, Toggle } from '../components';
 import { PageHeading } from '../Shell';
-import { message as text, type Message } from '../../i18n';
-import { useI18n } from '../language';
+import { errorMessage, message as text, type Message } from '../../i18n';
+import { useDocumentI18n, useI18n } from '../language';
+import { DocumentLanguageChoice } from '../LanguageChoice';
 import { useRecords } from '../store';
 import { useTheme } from '../theme';
 
@@ -29,8 +30,8 @@ interface DrawnCard {
 export function CardScreen() {
   const { state } = useRecords();
   const t = useTheme();
-  const i18n = useI18n();
-  const { tr, say } = i18n;
+  const { tr, say } = useI18n();
+  const i18n = useDocumentI18n();
   const [taken, setTaken] = useState(true);
   const [home, setHome] = useState(true);
   const [days, setDays] = useState('30');
@@ -112,7 +113,7 @@ export function CardScreen() {
       if (pages.length)
         await saveExport(
           `${name}.pdf`,
-          imagePdf(pages, tr('card.title')),
+          imagePdf(pages, i18n.tr('card.title')),
           'application/pdf',
           tr('common.exportTitle'),
         );
@@ -124,8 +125,8 @@ export function CardScreen() {
           tr('common.exportTitle'),
         );
       setMessage(text('card.exported'));
-    } catch {
-      setError(text('card.notSaved'));
+    } catch (cause) {
+      setError(errorMessage(cause, 'card.notSaved'));
     }
   };
   return (
@@ -182,7 +183,16 @@ export function CardScreen() {
               value={home}
               onChange={setHome}
             />
-            <View style={{ marginTop: 20 }}>
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderColor: t.line,
+                marginTop: 14,
+                paddingTop: 18,
+                gap: 20,
+              }}
+            >
+              <DocumentLanguageChoice label={tr('card.cardLanguage')} />
               <Button
                 label={tr(
                   Platform.OS === 'web' ? 'card.savePdf' : 'card.share',

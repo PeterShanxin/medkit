@@ -3,12 +3,7 @@ import { Linking, View } from 'react-native';
 import { ArrowUpRight, ClipboardList, ShieldCheck } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { assessRecords } from '../../application/advisor';
-import {
-  consultationSummary,
-  medicationContext,
-} from '../../application/queries';
-import { localDate } from '../../domain/model';
-import { saveExport } from '../../storage/export-file';
+import { medicationContext } from '../../application/queries';
 import {
   Button,
   Copy,
@@ -18,6 +13,7 @@ import {
   SectionTitle,
   Toggle,
 } from '../components';
+import { SummaryForm } from '../forms/SummaryForm';
 import { PageHeading } from '../Shell';
 import { message, type Message } from '../../i18n';
 import { useI18n } from '../language';
@@ -32,6 +28,7 @@ export function AdvisorScreen() {
   const [question, setQuestion] = useState('');
   const [reviewed, setReviewed] = useState(false);
   const [urgent, setUrgent] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<Message | null>(null);
   if (!state) return null;
   const assessment = assessRecords(state, i18n, undefined, urgent);
@@ -163,16 +160,7 @@ export function AdvisorScreen() {
           <Button
             label={tr('advisor.exportSummary')}
             kind="secondary"
-            onPress={() =>
-              void saveExport(
-                `medkit-consultation-${localDate()}.txt`,
-                (question.trim()
-                  ? `${tr('summary.question')}\n${question.trim()}\n\n`
-                  : '') + consultationSummary(state, i18n),
-                'text/plain',
-                tr('common.exportTitle'),
-              ).catch(() => setError(message('advisor.exportFailed')))
-            }
+            onPress={() => setExporting(true)}
           />
           <Button
             label={tr('advisor.updateContext')}
@@ -198,6 +186,9 @@ export function AdvisorScreen() {
           }
         />
       </View>
+      {exporting && (
+        <SummaryForm question={question} onClose={() => setExporting(false)} />
+      )}
     </>
   );
 }

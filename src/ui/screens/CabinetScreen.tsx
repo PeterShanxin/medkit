@@ -15,7 +15,7 @@ import { MedicineForm } from '../forms/MedicineForm';
 import { useI18n } from '../language';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
-import { fonts, useTheme } from '../theme';
+import { fontStyle, useTheme } from '../theme';
 
 type Filter = 'all' | 'available' | 'lowStock' | 'expired' | 'archived';
 
@@ -88,7 +88,7 @@ export function CabinetScreen() {
           style={{
             flex: 1,
             minHeight: 54,
-            fontFamily: fonts.regular,
+            ...fontStyle('regular'),
             fontSize: 15,
             color: t.ink,
           }}

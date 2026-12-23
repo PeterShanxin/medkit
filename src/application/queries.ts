@@ -5,6 +5,7 @@ import {
   type Medicine,
   type State,
 } from '../domain/model';
+import { showAppNotes } from './connected/changes';
 
 export function medicineStock(
   state: State,
@@ -233,7 +234,7 @@ export function healthTimeline(
         at: dose.voidedAt,
         title: tr('records.correctionTitle', { medicine: dose.medicine.name }),
         detail: facts(
-          dose.correctionReason,
+          showAppNotes(dose.correctionReason, i18n),
           tr(
             dose.stockReturned
               ? 'records.stockReturned'
@@ -333,9 +334,9 @@ export function consultationSummary(
     ...state.episodes.map((episode) =>
       facts(
         episode.title,
-        episode.onsetAt.slice(0, 10),
+        localDate(episode.onsetAt),
         episode.resolvedAt
-          ? tr('summary.recovered', { date: episode.resolvedAt.slice(0, 10) })
+          ? tr('summary.recovered', { date: localDate(episode.resolvedAt) })
           : tr('summary.active'),
         episode.notes,
       ),

@@ -62,7 +62,6 @@ export const advisor = {
   prepareDetail:
     'Bring a summary of your active plans, actual recent doses, allergies, and health episodes. Your clinician can review what the app cannot.',
   exportSummary: 'Export consultation summary',
-  exportFailed: 'The summary could not be exported. Please try again.',
   updateContext: 'Update safety context',
   healthHub: 'HealthHub medicine information',
   healthHubFailed: 'The reference could not open. Check your connection.',

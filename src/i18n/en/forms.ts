@@ -35,9 +35,6 @@ export const forms = {
   // Correct a dose
   correctDoseTitle: 'Correct dose record',
   voidRecord: 'Void this record',
-  correctedOutcome_taken: 'taken',
-  correctedOutcome_skipped: 'skipped',
-  correctedOutcome_missed: 'missed',
   correctionNotice:
     'The original record remains visible as corrected. If needed, record the correct dose afterward.',
   correctionReason: 'Reason for correction',
@@ -95,6 +92,11 @@ export const forms = {
   strengthNumber: 'Strength {number}',
   strengthUnknown: 'Unknown',
   strengthUnitNumber: 'Strength unit {number}',
+  strengthUnit_mg: 'mg',
+  strengthUnit_mcg: 'mcg',
+  strengthUnit_g: 'g',
+  strengthUnit_IU: 'IU',
+  'strengthUnit_%': '%',
   perUnit: 'Per {unit}',
   removeIngredient: 'Remove ingredient {number}',
   addIngredient: 'Add ingredient',
@@ -140,6 +142,11 @@ export const forms = {
   clinicianProvided: 'Clinician provided',
   planLimit:
     'Saving a plan does not record a dose or change stock. MedKit does not verify these instructions.',
+
+  // Export the consultation summary
+  exportSummary: 'Export',
+  summaryLanguage: 'Summary language',
+  summaryOwnWords: 'Medicine names and notes stay exactly as you entered them.',
 
   // Safety context
   profileTitle: 'Personal safety context',

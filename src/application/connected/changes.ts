@@ -7,7 +7,7 @@ import type { Change, Description, OwnerReview } from './contracts';
 type MedicineChange = Extract<Change, { kind: 'add_medicine' }>['medicine'];
 /** An assistant's reading of the package classification, kept as an unverified note. */
 export function classificationReading(
-  medicine: MedicineChange,
+  medicine: Pick<MedicineChange, 'classification' | 'classificationSource'>,
   { tr }: Localizer,
 ) {
   if (medicine.classification === 'unknown') return '';
@@ -16,6 +16,30 @@ export function classificationReading(
   return source
     ? tr('review.classificationReadFrom', { classification, source })
     : tr('review.classificationRead', { classification });
+}
+
+/**
+ * Records keep the sentences that MedKit adds itself in English, for every client.
+ * This shows them in the reader's language and leaves the person's own text alone.
+ */
+export function showAppNotes(text: string, i18n: Localizer): string {
+  if (i18n.language === 'en') return text;
+  const readings = (['otc', 'prescription'] as const).map((classification) => {
+    const reading = (classificationSource: string, language: Localizer) =>
+      classificationReading({ classification, classificationSource }, language);
+    return { reading, start: reading('', english) };
+  });
+  return text
+    .split('\n')
+    .map((line) => {
+      if (line === english.tr('review.undoReason'))
+        return i18n.tr('review.undoReason');
+      const match = readings.find(({ start }) => line.startsWith(start));
+      if (!match) return line;
+      const source = line.slice(match.start.length).replace(/^: /, '');
+      return match.reading(source, i18n);
+    })
+    .join('\n');
 }
 
 export function changeCommands(change: Change, id: () => string): Command[] {
@@ -192,11 +216,13 @@ export function describeChange(
       );
       add(
         'episode',
-        state.episodes.find((e) => e.id === d.episodeId)?.title ?? none,
+        state.episodes.find((e) => e.id === d.episodeId)?.title ??
+          tr('review.notLinked'),
       );
       add(
         'plan',
-        state.regimens.find((r) => r.id === d.regimenId)?.instructions ?? none,
+        state.regimens.find((r) => r.id === d.regimenId)?.instructions ??
+          tr('review.notLinked'),
       );
       add('notes', d.notes || none);
       return describe(`title_dose_${d.outcome}`);

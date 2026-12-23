@@ -41,6 +41,7 @@ export const review = {
   history: 'History',
 
   none: 'None',
+  notLinked: 'None',
   ingredient: '{ingredient} {amount} {strengthUnit} per {per} {unit}',
   ingredientUnknown: '{ingredient} Unknown {strengthUnit} per {per} {unit}',
   ingredientSeparator: '; ',

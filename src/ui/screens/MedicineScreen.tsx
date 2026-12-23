@@ -23,6 +23,8 @@ import { BatchForm, MedicineForm } from '../forms/MedicineForm';
 import { CorrectDoseForm, DoseForm } from '../forms/DoseForm';
 import { PlanForm } from '../forms/PlanForm';
 import { userError } from '../../i18n';
+import { showAppNotes } from '../../application/connected/changes';
+import { parseNumberInput } from '../format';
 import { useI18n } from '../language';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
@@ -145,7 +147,7 @@ export function MedicineScreen({ id }: { id: string }) {
           </Copy>
           {!!medicine.notes && (
             <Copy size={13} style={{ marginTop: 18 }}>
-              {medicine.notes}
+              {showAppNotes(medicine.notes, i18n)}
             </Copy>
           )}
           {!!medicine.aliases.length && (
@@ -397,7 +399,7 @@ function AdjustStockForm({
             {
               type: 'batch.adjust',
               id: batch.id,
-              quantity: Number(quantity),
+              quantity: parseNumberInput(quantity),
               reason,
             },
           ],

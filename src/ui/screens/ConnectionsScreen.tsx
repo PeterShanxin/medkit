@@ -569,16 +569,21 @@ export function ConnectionsScreen() {
   );
 }
 
+const timestamp =
+  /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})/g;
+
 /** Shows ISO timestamps in the reader's time zone and other values as given. */
 function detailValue(value: string, dateTime: Localizer['dateTime']) {
-  return /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value))
-    ? dateTime(value, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-        timeZoneName: 'short',
-      })
-    : value;
+  return value.replace(timestamp, (time) =>
+    Number.isNaN(Date.parse(time))
+      ? time
+      : dateTime(time, {
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+          timeZoneName: 'short',
+        }),
+  );
 }

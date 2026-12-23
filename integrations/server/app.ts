@@ -17,6 +17,7 @@ import { Identity } from './identity';
 import { OAuth, configuredClientSchema, type RemoteGrant } from './oauth';
 import { Records } from './records';
 import { consentErrorPage, consentPage } from './consent';
+import { readCookie } from './cookies';
 import { requestLocalizer } from './language';
 import { english, UserError, type ErrorKey } from '../../src/i18n';
 import { GitHubLogin, githubReturnTo, type GitHubConfig } from './github-login';
@@ -43,15 +44,6 @@ export const failure = (key: ErrorKey) => ({
   code: key,
 });
 const cookieName = 'medkit_session';
-function readCookie(req: Request, name: string) {
-  return (
-    req.headers.cookie
-      ?.split(';')
-      .map((s) => s.trim())
-      .find((s) => s.startsWith(`${name}=`))
-      ?.slice(name.length + 1) ?? ''
-  );
-}
 const sessionToken = (req: Request) => readCookie(req, cookieName);
 function rateLimit(limit: number): RequestHandler {
   const entries = new Map<string, { count: number; until: number }>();
@@ -384,11 +376,7 @@ export function createServerApp(options: ServerOptions) {
     '/api/reviews/:id/undo',
     sameOrigin,
     ownerJson((subject, req) =>
-      records.undo(
-        subject,
-        idSchema.parse(req.params.id),
-        requestLocalizer(req),
-      ),
+      records.undo(subject, idSchema.parse(req.params.id)),
     ),
   );
   app.get(

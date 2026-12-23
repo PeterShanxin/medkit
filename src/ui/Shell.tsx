@@ -362,6 +362,7 @@ export function PageHeading({
   children,
 }: React.PropsWithChildren<{ title: string; description?: string }>) {
   const t = useTheme();
+  const { language } = useI18n();
   return (
     <View
       style={{
@@ -377,7 +378,10 @@ export function PageHeading({
           heading
           size={t.compact ? 37 : 43}
           weight="display"
-          style={{ letterSpacing: -1.4, lineHeight: t.compact ? 46 : 54 }}
+          style={{
+            letterSpacing: language === 'en' ? -1.4 : 0,
+            lineHeight: t.compact ? 46 : 54,
+          }}
         >
           {title}
         </Copy>

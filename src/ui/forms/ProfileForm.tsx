@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { type ProfileInput } from '../../domain/model';
 import { Choice, Copy, Field, FormDialog } from '../components';
-import { splitList } from '../format';
+import { editList } from '../format';
 import { useI18n } from '../language';
 import { useRecords } from '../store';
 
@@ -12,7 +12,8 @@ export function ProfileForm({ onClose }: { onClose(): void }) {
   const [allergyStatus, setStatus] = useState<ProfileInput['allergyStatus']>(
     profile.allergyStatus,
   );
-  const [allergies, setAllergies] = useState(list(profile.allergies));
+  const [savedAllergies] = useState(() => list(profile.allergies));
+  const [allergies, setAllergies] = useState(savedAllergies);
   const [riskNotes, setNotes] = useState(profile.riskNotes);
   return (
     <FormDialog
@@ -28,7 +29,9 @@ export function ProfileForm({ onClose }: { onClose(): void }) {
               data: {
                 allergyStatus,
                 allergies:
-                  allergyStatus === 'recorded' ? splitList(allergies) : [],
+                  allergyStatus === 'recorded'
+                    ? editList(allergies, savedAllergies, profile.allergies)
+                    : [],
                 riskStatus: riskNotes.trim() ? 'recorded' : 'unknown',
                 riskNotes,
               },

@@ -11,6 +11,8 @@ export interface HardcodedText {
 const visibleProps = new Set([
   'accessibilityHint',
   'accessibilityLabel',
+  'alt',
+  'aria-label',
   'description',
   'detail',
   'dialogTitle',
@@ -18,13 +20,29 @@ const visibleProps = new Set([
   'label',
   'placeholder',
   'submitLabel',
+  'text',
   'title',
 ]);
 const brand = /^\s*medkit\s*$/i;
-const sql = /^\s*(?:SELECT|INSERT|DELETE|PRAGMA)\b/;
+const sql =
+  /^\s*(?:SELECT\s.+\sFROM|INSERT\s(?:OR\s\w+\s)?INTO|DELETE\sFROM|PRAGMA)\s/s;
 const letters = /\p{L}/u;
 const prose =
   /\p{Script=Han}|\p{L}[\p{L}’',.;:]*\s+\p{L}{2,}|^\s*\p{Lu}\p{Ll}{2,}\s*[.…!?]?\s*$/u;
+
+/** The text of a literal. A piece of an HTML page counts without its markup. */
+function textOf(literal: string): { text: string; html: boolean } {
+  const html = /<\/?[a-z!][^<]*>|^"[^<>]*>/i.test(literal);
+  return {
+    html,
+    text: html
+      ? literal
+          .replace(/<style>.*<\/style>/s, '')
+          .replace(/^[^<>]*>/, '')
+          .replace(/<[^>]*(?:>|$)/g, ' ')
+      : literal,
+  };
+}
 
 function isCode(node: ts.Node): boolean {
   const { parent } = node;
@@ -38,15 +56,37 @@ function isCode(node: ts.Node): boolean {
   );
 }
 
-function isVisibleProp(node: ts.Node): boolean {
+const joins = new Set([
+  ts.SyntaxKind.PlusToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+]);
+
+/** The value that a literal ends up in, such as the prop around `ready ? "Go" : "Wait"`. */
+function destination(node: ts.Node): ts.Node {
+  let child = node;
   let { parent } = node;
   while (
     ts.isJsxExpression(parent) ||
-    ts.isConditionalExpression(parent) ||
+    ts.isParenthesizedExpression(parent) ||
     ts.isTemplateExpression(parent) ||
-    ts.isTemplateSpan(parent)
-  )
+    ts.isTemplateSpan(parent) ||
+    (ts.isConditionalExpression(parent) && parent.condition !== child) ||
+    (ts.isBinaryExpression(parent) && joins.has(parent.operatorToken.kind))
+  ) {
+    child = parent;
     parent = parent.parent;
+  }
+  return parent;
+}
+
+/** Short text such as "OK" counts where a person certainly sees it. */
+function isShown(node: ts.Node): boolean {
+  const parent = destination(node);
+  if (ts.isJsxElement(parent) || ts.isJsxFragment(parent)) return true;
+  if (ts.isNewExpression(parent))
+    return parent.expression.getText().endsWith('Error');
   return (
     (ts.isJsxAttribute(parent) || ts.isPropertyAssignment(parent)) &&
     (ts.isIdentifier(parent.name) || ts.isStringLiteral(parent.name)) &&
@@ -54,9 +94,16 @@ function isVisibleProp(node: ts.Node): boolean {
   );
 }
 
+function hasFunction(node: ts.Node): boolean {
+  return (
+    ts.isFunctionLike(node) ||
+    !!ts.forEachChild(node, (child) => hasFunction(child))
+  );
+}
+
 /**
  * Finds text for people that is written in the code instead of the catalogs.
- * A comment `i18n-exempt: reason` on the line above allows one statement.
+ * A comment `i18n-exempt: reason` on the line above allows one statement without a function in it.
  */
 export function findHardcodedText(
   file: string,
@@ -77,6 +124,7 @@ export function findHardcodedText(
       text: text.trim().replace(/\s+/g, ' '),
     });
   const exempt = (node: ts.Node) =>
+    !hasFunction(node) &&
     ts
       .getLeadingCommentRanges(source, node.getFullStart())
       ?.some(({ pos, end }) => /i18n-exempt: \S/.test(source.slice(pos, end)));
@@ -90,14 +138,15 @@ export function findHardcodedText(
       ts.isTemplateHead(node) ||
       ts.isTemplateMiddleOrTemplateTail(node)
     ) {
+      const { text, html } = textOf(node.text);
       if (
         !isCode(node) &&
-        !brand.test(node.text) &&
-        !sql.test(node.text) &&
-        !isMessageKey(node.text) &&
-        (isVisibleProp(node) ? letters.test(node.text) : prose.test(node.text))
+        !brand.test(text) &&
+        !sql.test(text) &&
+        !isMessageKey(text) &&
+        (html || isShown(node) ? letters : prose).test(text)
       )
-        report(node, node.text);
+        report(node, text);
     }
     ts.forEachChild(node, visit);
   };

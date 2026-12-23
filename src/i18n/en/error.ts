@@ -97,6 +97,8 @@ export const error = {
   storageWrite:
     'The change was not saved. Check available device storage and try again.',
   recordsNotDeleted: 'The records could not be deleted. Try again.',
+  exportFailed:
+    'The export could not be created. Your records have not changed. Try again.',
   sharingUnavailable:
     'Sharing is unavailable on this device. Try again when a sharing app is available.',
   openRecords:
@@ -199,6 +201,7 @@ export const error = {
   field_genericName: 'the generic name',
   field_aliases: 'the other names',
   field_ingredient: 'the ingredient name',
+  field_strength: 'the strength',
   field_per: 'the unit quantity of the strength',
   field_form: 'the form',
   field_classificationSource: 'the classification source',

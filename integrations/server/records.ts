@@ -30,7 +30,7 @@ import {
   type State,
 } from '../../src/domain/model';
 import { validateState } from '../../src/domain/invariants';
-import { english, type Localizer } from '../../src/i18n';
+import { english } from '../../src/i18n';
 import { Database, hash, RequestError } from './database';
 
 export const mutationSchema = z
@@ -260,12 +260,7 @@ export class Records {
       return reviewSchema.parse(saved);
     });
   }
-  /** The reason stays in the owner's history, so it uses the owner's language. */
-  async undo(
-    subject: string,
-    id: string,
-    { tr }: Localizer = english,
-  ): Promise<Review> {
+  async undo(subject: string, id: string): Promise<Review> {
     return await this.db.atomic(async () => {
       const namespace = `proposals:${subject}`;
       const p = await this.db.get(namespace, id, storedProposal);
@@ -277,7 +272,7 @@ export class Records {
       if (p.undoVersion !== undefined && current.version !== p.undoVersion)
         throw new RequestError(409, 'error.undoStockMoved');
       // A dose's stock can only go back to a batch that still exists; otherwise just void it.
-      const reason = tr('review.undoReason');
+      const reason = english.tr('review.undoReason');
       const commands = p.undo.map((command): Command => {
         if (command.type === 'batch.adjust') return { ...command, reason };
         if (command.type !== 'dose.void') return command;
