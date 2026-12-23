@@ -6,7 +6,7 @@ export const advisor: Messages = {
   // Findings from the recorded facts
   sharedIngredient: '含有相同成分：{ingredient}',
   sharedIngredientDetail:
-    '按记录，{medicines}都含有这种成分。家里有这些药，不代表同时用过。想一起用之前，请先问药剂师。',
+    '按记录，{medicines}都含有这种成分。家里有这些药，不代表同时用过。如果想一起用，请先问药剂师。',
   and: '、',
   stockFinding: '{medicine}：{detail}',
   expiredDetail:
@@ -17,7 +17,7 @@ export const advisor: Messages = {
     '成分或含量还没有和药盒核对过。MedKit 不评估用量，也不判断是否合适。',
   allergiesMissing: '还没有记录过敏情况',
   allergiesMissingDetail:
-    '请填写已知的过敏；如果没有，也请选择“没有已知过敏”。',
+    '请填写已知的过敏；如果没有，也请选择“没有已知过敏（本人自述）”。',
   allergiesReview: '过敏情况需要专业人员判断',
   allergiesReviewDetail:
     '你记录的过敏会写进就诊摘要。这个应用无法排除过敏反应的可能。',
@@ -29,8 +29,8 @@ export const advisor: Messages = {
     '添加这个计划之后，药品记录的成分或含量改动过，计划里的说明可能还是针对原来的成分或含量。',
   recentOverlap: '过去 24 小时的用药记录中有相同成分：{ingredient}',
   recentOverlapDetail:
-    '最近 24 小时的用药记录里，有不同的药都含这种成分。24 小时只是查看记录的范围，不是安全的用药间隔，也不能判断是否过量。请和药剂师一起看看用量和时间。',
-  urgentHeadline: '请立即去急诊就医',
+    '最近 24 小时的用药记录里，有不止一种药含有这种成分。24 小时只是查看记录的范围，不是安全的用药间隔，也不能判断是否过量。请和药剂师一起看看用量和时间。',
+  urgentHeadline: '请立即寻求紧急医疗帮助',
   headline: '你的记录已整理好，可以查看了',
   limitSuitable: 'MedKit 无法判断哪种药适合你的症状。',
   limitScreening: '这里不能筛查药物相互作用、禁忌和用量。',
@@ -46,7 +46,7 @@ export const advisor: Messages = {
   urgent: '我有严重症状，可能需要紧急就医',
   urgentHint: '例如：严重呼吸困难、胸痛或晕倒。',
   urgentNotice:
-    '请立即去急诊就医。在新加坡，遇到医疗紧急情况请拨打 995。不要等这里的检查结果。',
+    '请立即寻求紧急医疗帮助。在新加坡，遇到医疗紧急情况请拨打 995。不要等这里的检查结果。',
   review: '检查我的记录',
   notDetermined:
     'MedKit 无法判断哪种药合适，也没有连接经过验证的药品资料库。请带上这些检查结果和最近的用药记录，去问药剂师或医生。',
@@ -60,7 +60,7 @@ export const advisor: Messages = {
   prepareDetail:
     '摘要里有进行中的计划、最近的实际用药、过敏和病程。应用判断不了的，医生可以帮你看。',
   exportSummary: '导出就诊摘要',
-  updateContext: '更新健康情况',
+  updateContext: '更新过敏与健康情况',
   healthHub: 'HealthHub 药品资料（英文）',
   healthHubFailed: '没能打开资料页面，请检查网络。',
 };

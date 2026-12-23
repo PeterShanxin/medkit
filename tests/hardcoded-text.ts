@@ -18,6 +18,7 @@ const visibleProps = new Set([
   'dialogTitle',
   'hint',
   'label',
+  'message',
   'placeholder',
   'submitLabel',
   'text',

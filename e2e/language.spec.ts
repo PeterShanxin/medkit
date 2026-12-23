@@ -223,4 +223,15 @@ test('changing the language keeps the page, an open form and the records', async
   await expect(button(page, 'Return to my records')).toBeVisible();
   await open(page, 'Cabinet');
   await expect(button(page, 'Open Paracetamol')).toBeVisible();
+
+  // The sample changes with the language, so a form for the old one asks to be reopened.
+  await button(page, 'Add medicine').click();
+  await page.getByLabel('Medicine name', { exact: true }).fill('Half typed');
+  await page.getByLabel('Quantity (tablet)', { exact: true }).fill('3');
+  await button(other, 'Language: English').click();
+  await button(other, '简体中文').click();
+  await button(page, '加入药箱').click();
+  await expect(page.getByText(/重新打开这个表单/)).toBeVisible();
+  await button(page, '取消').click();
+  await expect(button(page, '打开“对乙酰氨基酚”')).toBeVisible();
 });

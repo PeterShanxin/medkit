@@ -287,7 +287,11 @@ export function ConnectionsScreen() {
                   <Button
                     label={tr('connections.reviewChange')}
                     kind="secondary"
-                    onPress={() => setSelected(review)}
+                    onPress={() =>
+                      setSelected(
+                        received.find((r) => r.id === review.id) ?? null,
+                      )
+                    }
                   />
                 </View>
               ))}
@@ -372,7 +376,7 @@ export function ConnectionsScreen() {
                         <Copy key={index} size={13}>
                           {tr('common.labelValue', {
                             label: detail.label,
-                            value: detailValue(detail.value, dateTime),
+                            value: detailValue(detail.value, i18n),
                           })}
                         </Copy>
                       ))}
@@ -545,7 +549,7 @@ export function ConnectionsScreen() {
               <Copy muted size={12}>
                 {detail.label}
               </Copy>
-              <Copy>{detailValue(detail.value, dateTime)}</Copy>
+              <Copy>{detailValue(detail.value, i18n)}</Copy>
             </View>
           ))}
           <Button
@@ -570,20 +574,22 @@ export function ConnectionsScreen() {
 }
 
 const timestamp =
-  /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})/g;
+  /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-/** Shows ISO timestamps in the reader's time zone and other values as given. */
-function detailValue(value: string, dateTime: Localizer['dateTime']) {
-  return value.replace(timestamp, (time) =>
-    Number.isNaN(Date.parse(time))
-      ? time
-      : dateTime(time, {
-          year: 'numeric',
-          month: 'short',
-          day: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-          timeZoneName: 'short',
-        }),
-  );
+/** Shows a value's ISO timestamp in the reader's time zone, and the rest as given. */
+function detailValue(value: string, { dateTime, tr }: Localizer) {
+  return value.replace(timestamp, (iso) => {
+    if (Number.isNaN(Date.parse(iso))) return iso;
+    const zone = new Intl.DateTimeFormat('en', { timeZoneName: 'short' })
+      .formatToParts(new Date(iso))
+      .find((part) => part.type === 'timeZoneName')!.value;
+    const time = dateTime(iso, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+    return tr('connections.timeInZone', { time, zone });
+  });
 }

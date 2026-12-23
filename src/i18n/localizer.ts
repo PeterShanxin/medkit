@@ -93,7 +93,7 @@ function createLocalizer(language: Language): Localizer {
       }),
     time: (value) =>
       toDate(value).toLocaleTimeString(locale, {
-        hour: 'numeric',
+        hour: language === 'en' ? 'numeric' : '2-digit',
         minute: '2-digit',
       }),
     dateTime: (value, options) => toDate(value).toLocaleString(locale, options),

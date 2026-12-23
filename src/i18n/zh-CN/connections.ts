@@ -33,6 +33,7 @@ export const connections: Messages = {
   pendingDetail:
     'AI 助手提交的更改会在这里等你确认。保存前，请仔细检查每一项。你确认之前，什么都不会记录。',
   noPending: '没有待确认的更改。',
+  timeInZone: '{time}（{zone}）',
   expires: '{time} 失效',
   reviewChange: '查看更改',
   status_pending: '待确认',
@@ -51,7 +52,7 @@ export const connections: Messages = {
   // Changes saved from a chat
   savedTitle: 'AI 助手保存的记录',
   savedDetail:
-    '这里是你在对话中确认后，由 AI 助手直接保存的内容：新药品、新批次、实际用药和库存调整。撤销后，历史中仍会留有记录：药品会归档，批次会标为已丢弃，用药和库存会更正。',
+    '这里是你在对话中确认后，由 AI 助手直接保存的内容：新药品、新批次、实际用药和库存调整。撤销后，历史中仍会留有记录：药品会归档，批次会标为已丢弃，用药记录会标为已作废，库存会调回原来的数量。',
   whenAdding: 'AI 助手添加记录时',
   saveDirectly: '在对话中确认后直接保存',
   waitForReview: '先在这里确认再保存',
@@ -68,7 +69,7 @@ export const connections: Messages = {
     '还没有连接任何应用。请在你的 AI 应用中添加这台服务器的 /mcp 地址，再授权访问。',
   canRead: '可以读取你允许的记录',
   canWrite: '可以读取你允许的记录，也可以添加或更正记录',
-  endsUnused: '如果一直不用，{date} 失效',
+  endsUnused: '如果一直不用，{date}失效',
   scopeCabinet: '药箱',
   scopeMedication: '用药',
   scopeHistory: '历史',

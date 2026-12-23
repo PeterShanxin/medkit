@@ -99,7 +99,7 @@ export const forms: Messages = {
   strengthUnit_g: 'g（克）',
   strengthUnit_IU: 'IU（国际单位）',
   'strengthUnit_%': '%',
-  perUnit: '每多少（{unit}）',
+  perUnit: '含量对应的数量（{unit}）',
   removeIngredient: '移除成分 {number}',
   addIngredient: '添加成分',
   labelChecked: '我已对照药盒核对成分和含量',

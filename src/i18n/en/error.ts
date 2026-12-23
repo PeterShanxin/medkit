@@ -16,6 +16,7 @@ export const error = {
   timesRepeated: 'Each scheduled time must be unique.',
   allergiesMissing: 'List at least one allergy.',
   allergiesNotRecorded: 'Choose Recorded allergies to save the allergy list.',
+  consultationNotes: 'Fill in the consultation and treatment notes.',
   contextMissing: 'Add the health context you reviewed.',
   enterQuantity: 'Enter a quantity.',
   enterPackQuantity: 'Enter the quantity, including zero if the pack is empty.',

@@ -92,6 +92,7 @@ describe('typed values', () => {
       '扑热息痛',
     ]);
     expect(parseNumberInput('１．５')).toBe(1.5);
+    expect(parseNumberInput('10⁶')).toBeNaN();
     expect(parseDateTimeInput('2026-01-02　09：30')).toBe(
       parseDateTimeInput('2026-01-02 09:30'),
     );

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { type Episode } from '../../domain/model';
+import { userError } from '../../i18n';
 import { Choice, Copy, Field, FormDialog } from '../components';
 import { formatDateTimeInput, parseDateTimeInput } from '../format';
 import { useI18n } from '../language';
@@ -165,8 +166,9 @@ export function ConsultationForm({
     <FormDialog
       title={tr('forms.consultationTitle')}
       onClose={onClose}
-      onSubmit={(edit) =>
-        run(
+      onSubmit={async (edit) => {
+        if (!notes.trim()) throw userError('error.consultationNotes');
+        await run(
           [
             {
               type: 'consultation.add',
@@ -182,8 +184,8 @@ export function ConsultationForm({
             },
           ],
           edit,
-        )
-      }
+        );
+      }}
     >
       <Copy>{episode.title}</Copy>
       <Field label={tr('forms.consultationAt')} value={at} onChange={setAt} />

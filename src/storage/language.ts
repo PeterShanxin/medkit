@@ -5,12 +5,15 @@ import { AppState } from 'react-native';
 export type LanguageSetting = 'language' | 'document-language';
 
 const prefix = 'medkit-';
+/** Keeps a choice that could not be stored, until the app closes. */
+const unsaved = new Map<LanguageSetting, string | null>();
 
 export function deviceLanguages(): readonly string[] {
   return [Intl.DateTimeFormat().resolvedOptions().locale];
 }
 
 export function readLanguageSetting(name: LanguageSetting): string | null {
+  if (unsaved.has(name)) return unsaved.get(name)!;
   try {
     return Storage.getItemSync(prefix + name);
   } catch {
@@ -18,7 +21,6 @@ export function readLanguageSetting(name: LanguageSetting): string | null {
   }
 }
 
-/** A blocked or full storage keeps the choice until the app closes. */
 export function saveLanguageSetting(
   name: LanguageSetting,
   value: string | null,
@@ -26,8 +28,9 @@ export function saveLanguageSetting(
   try {
     if (value) Storage.setItemSync(prefix + name, value);
     else Storage.removeItemSync(prefix + name);
+    unsaved.delete(name);
   } catch {
-    /* The choice still applies to this session. */
+    unsaved.set(name, value);
   }
 }
 

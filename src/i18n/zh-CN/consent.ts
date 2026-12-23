@@ -9,7 +9,7 @@ export const consent: Messages = {
     '这个应用会收到以下权限范围内的记录。它的服务商可能会处理并保留收到的信息。',
   'scope_cabinet:read': '药品和库存',
   'scope_medication:read': '用药计划和实际用药',
-  'scope_history:read': '症状和病史',
+  'scope_history:read': '症状、病程和就诊',
   'scope_safety:read': '过敏与健康情况',
   signInFirst: '请先登录，再查看这些权限。你的本地记录会单独保留。',
   accessKey: 'MedKit 访问密钥',

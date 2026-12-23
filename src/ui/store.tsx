@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -115,16 +116,23 @@ function SessionProvider({
     };
   }, [name, attempt]);
 
+  // A sample opened in another language replaces the service while a call may still run.
+  const latest = useRef(service);
+  latest.current = service;
+
   const refresh = useCallback(async () => {
     if (!service) {
       setAttempt((value) => value + 1);
       return;
     }
     try {
-      setState(await service.load());
+      const records = await service.load();
+      if (latest.current !== service) return;
+      setState(records);
       setProblem(syncProblem(service));
     } catch {
-      setProblem([message('error.refreshRecords')]);
+      if (latest.current === service)
+        setProblem([message('error.refreshRecords')]);
     }
   }, [service]);
 
@@ -162,13 +170,21 @@ function SessionProvider({
           throw userError('error.loadingForm');
         },
       };
-    return service.beginEdit(operationId, state ?? undefined);
+    const edit = service.beginEdit(operationId, state ?? undefined);
+    return {
+      execute: async (commands) => {
+        if (latest.current !== service) throw userError('error.loadingForm');
+        return edit.execute(commands);
+      },
+    };
   };
   const run = async (commands: Command[], edit = beginEdit(uuid())) => {
     if (!service) throw userError('error.loadingRetry');
     setBusy(true);
     try {
-      setState(await edit.execute(commands));
+      const records = await edit.execute(commands);
+      if (latest.current !== service) return;
+      setState(records);
       setProblem(syncProblem(service));
       channel?.postMessage('changed');
     } finally {

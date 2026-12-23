@@ -31,6 +31,7 @@ export const connections = {
   pendingDetail:
     'Changes an assistant sends for review wait here. Check the exact details before saving. Nothing is recorded until you confirm.',
   noPending: 'No changes to review.',
+  timeInZone: '{time} {zone}',
   expires: 'Expires {time}',
   reviewChange: 'Review change',
   status_pending: 'Pending',

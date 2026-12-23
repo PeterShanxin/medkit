@@ -1,6 +1,8 @@
 import type { LanguageSetting } from './language';
 
 const prefix = 'medkit-';
+/** Keeps a choice that could not be stored, until the app closes. */
+const unsaved = new Map<LanguageSetting, string | null>();
 const year = 365 * 24 * 60 * 60;
 
 export function deviceLanguages(): readonly string[] {
@@ -10,6 +12,7 @@ export function deviceLanguages(): readonly string[] {
 }
 
 export function readLanguageSetting(name: LanguageSetting): string | null {
+  if (unsaved.has(name)) return unsaved.get(name)!;
   try {
     return localStorage.getItem(prefix + name);
   } catch {
@@ -17,7 +20,6 @@ export function readLanguageSetting(name: LanguageSetting): string | null {
   }
 }
 
-/** A blocked or full browser storage keeps the choice for this visit only. */
 export function saveLanguageSetting(
   name: LanguageSetting,
   value: string | null,
@@ -25,8 +27,9 @@ export function saveLanguageSetting(
   try {
     if (value) localStorage.setItem(prefix + name, value);
     else localStorage.removeItem(prefix + name);
+    unsaved.delete(name);
   } catch {
-    /* The choice still applies to this page. */
+    unsaved.set(name, value);
   }
 }
 

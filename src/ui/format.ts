@@ -13,7 +13,12 @@ export function editList(text: string, shown: string, saved: string[]) {
 }
 /** Chinese keyboards can enter full-width digits, colons and spaces. */
 export function plainInput(value: string): string {
-  return value.normalize('NFKC').trim();
+  return value
+    .replace(/[\uFF01-\uFF5E]/g, (character) =>
+      String.fromCharCode(character.charCodeAt(0) - 0xfee0),
+    )
+    .replaceAll('\u3000', ' ')
+    .trim();
 }
 export const parseNumberInput = (value: string) => Number(plainInput(value));
 
