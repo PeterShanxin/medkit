@@ -38,7 +38,8 @@ interface Block {
 }
 
 export async function drawCard(card: MedicationCard): Promise<PdfPage[]> {
-  await Promise.all(
+  // A missing font falls back to a system one, as in the rest of the app.
+  await Promise.allSettled(
     Object.values(fonts).map((family) =>
       document.fonts.load(`16px "${family}"`),
     ),
