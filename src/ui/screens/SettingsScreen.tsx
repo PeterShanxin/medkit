@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Link, router } from 'expo-router';
 import { View } from 'react-native';
 import { Download, Plus } from 'lucide-react-native';
-import { consultationSummary } from '../../application/queries';
 import { localDate, type State } from '../../domain/model';
+import { errorMessage, message, UserError, type Message } from '../../i18n';
 import { saveExport } from '../../storage/export-file';
 import {
   Button,
@@ -16,6 +16,9 @@ import {
   SectionTitle,
 } from '../components';
 import { ProfileForm } from '../forms/ProfileForm';
+import { SummaryForm } from '../forms/SummaryForm';
+import { AppLanguageChoice } from '../LanguageChoice';
+import { useI18n } from '../language';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
 import { InvitationsPanel } from './InvitationsPanel';
@@ -23,41 +26,43 @@ import { InvitationsPanel } from './InvitationsPanel';
 export function SettingsScreen() {
   const { state, run, mode, setMode, erase, exportRecords, connected } =
     useRecords();
+  const i18n = useI18n();
+  const { tr, say, list } = i18n;
   const [profile, setProfile] = useState(false);
+  const [exportingSummary, setExportingSummary] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirm, setConfirm] = useState('');
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
+  const [notice, setNotice] = useState<Message | null>(null);
+  const [error, setError] = useState<Message | null>(null);
   if (!state) return null;
-  const exportData = async (summary: boolean) => {
+  const exportAll = async () => {
     try {
-      setError('');
+      setError(null);
       await saveExport(
-        `medkit-${summary ? 'consultation' : 'records'}-${localDate()}.${summary ? 'txt' : 'json'}`,
-        summary ? consultationSummary(state) : await exportRecords(),
-        summary ? 'text/plain' : 'application/json',
+        `medkit-records-${localDate()}.json`,
+        await exportRecords(),
+        'application/json',
+        tr('common.exportTitle'),
       );
-      setMessage('The export was handed to your device. Keep copies private.');
-    } catch {
-      setError(
-        'The export could not be created. Your records have not changed. Try again.',
-      );
+      setNotice(message('settings.exported'));
+    } catch (cause) {
+      setError(errorMessage(cause, 'error.exportFailed'));
     }
   };
   return (
     <>
       <PageHeading
-        title="Your space"
-        description="A few preferences. Full ownership of your records."
+        title={tr('settings.title')}
+        description={tr('settings.description')}
       />
       <View style={{ gap: 24, maxWidth: 800 }}>
-        {error && <Notice danger>{error}</Notice>}
-        {message && <Notice>{message}</Notice>}
+        {error && <Notice danger>{say(error)}</Notice>}
+        {notice && <Notice>{say(notice)}</Notice>}
         <InvitationsPanel key={connected ? state.profile.id : 'local'} />
         <Panel>
-          <SectionTitle title="Safety context">
+          <SectionTitle title={tr('settings.safetyContext')}>
             <Button
-              label="Edit context"
+              label={tr('settings.editContext')}
               icon={Plus}
               kind="quiet"
               small
@@ -65,55 +70,55 @@ export function SettingsScreen() {
             />
           </SectionTitle>
           <Copy size={14}>
-            Allergies:{' '}
-            {state.profile.allergyStatus === 'unknown'
-              ? 'Not recorded'
-              : state.profile.allergyStatus === 'none-known'
-                ? 'None known (user reported)'
-                : state.profile.allergies.join(', ')}
+            {tr('common.labelValue', {
+              label: { key: 'common.allergies' },
+              value:
+                state.profile.allergyStatus === 'unknown'
+                  ? { key: 'common.notRecorded' }
+                  : state.profile.allergyStatus === 'none-known'
+                    ? { key: 'common.noneKnown' }
+                    : list(state.profile.allergies),
+            })}
           </Copy>
           <Copy muted size={13} style={{ marginTop: 10 }}>
             {state.profile.riskStatus === 'unknown'
-              ? 'Other health context not recorded.'
+              ? tr('settings.riskNotRecorded')
               : state.profile.riskNotes}
           </Copy>
         </Panel>
         <Panel>
-          <SectionTitle title="Appearance" />
-          <Choice
-            label="Theme"
-            value={state.preferences.theme}
-            onChange={(theme) =>
-              void run([
-                {
-                  type: 'preferences.save',
-                  id: state.profile.id,
-                  theme: theme as State['preferences']['theme'],
-                },
-              ]).catch(() =>
-                setError('Your preference could not be saved. Try again.'),
-              )
-            }
-            options={[
-              { value: 'system', label: 'Use device setting' },
-              { value: 'light', label: 'Light' },
-              { value: 'dark', label: 'Dark' },
-            ]}
-          />
+          <SectionTitle title={tr('settings.languageAndAppearance')} />
+          <View style={{ gap: 18 }}>
+            <AppLanguageChoice />
+            <Choice
+              label={tr('settings.theme')}
+              value={state.preferences.theme}
+              onChange={(theme) =>
+                void run([
+                  {
+                    type: 'preferences.save',
+                    id: state.profile.id,
+                    theme: theme as State['preferences']['theme'],
+                  },
+                ]).catch(() => setError(message('settings.preferenceFailed')))
+              }
+              options={[
+                { value: 'system', label: tr('settings.followDevice') },
+                { value: 'light', label: tr('settings.themeLight') },
+                { value: 'dark', label: tr('settings.themeDark') },
+              ]}
+            />
+          </View>
         </Panel>
         <Panel>
-          <SectionTitle title="Your records" />
+          <SectionTitle title={tr('settings.records')} />
           <Copy muted size={14}>
             {connected
-              ? 'Saved in your connected space, with a downloaded copy on this device. Changes require a connection. Your separate local records are unchanged.'
-              : 'Saved on this device. No account or cloud sync is required.'}{' '}
-            MedKit does not encrypt its databases. Use a device lock and a
-            private browser profile.
+              ? tr('settings.storageConnected')
+              : tr('settings.storageLocal')}
           </Copy>
           <Copy muted size={13} style={{ marginTop: 12 }}>
-            Browser data can be removed by storage cleanup. Exports contain
-            sensitive information. Save them privately and share only with
-            people you trust.
+            {tr('settings.storageLimits')}
           </Copy>
           <View
             style={{
@@ -124,51 +129,51 @@ export function SettingsScreen() {
             }}
           >
             <Button
-              label="Export all records"
+              label={tr('settings.exportAll')}
               icon={Download}
               kind="secondary"
-              onPress={() => void exportData(false)}
+              onPress={() => void exportAll()}
             />
             <Button
-              label="Consultation summary"
+              label={tr('common.consultationSummary')}
               kind="quiet"
-              onPress={() => void exportData(true)}
+              onPress={() => setExportingSummary(true)}
             />
             <Button
-              label="Medication card"
+              label={tr('common.medicationCard')}
               kind="quiet"
               onPress={() => router.push('/card')}
             />
           </View>
         </Panel>
         <Panel>
-          <SectionTitle title="AI & external access" />
+          <SectionTitle title={tr('settings.aiAccess')} />
           <Copy muted size={14}>
             {connected
-              ? 'Manage authorized clients and review their proposed changes in Connections.'
-              : 'Connect a hosted MedKit space to share records with authorized AI clients. Local record checks work offline.'}
+              ? tr('settings.aiAccessConnected')
+              : tr('settings.aiAccessLocal')}
           </Copy>
           <Link href="/connections" style={{ marginTop: 16 }}>
-            <Copy>Manage connections →</Copy>
+            <Copy>{tr('settings.manageConnections')}</Copy>
           </Link>
           <Link href="/integrations" style={{ marginTop: 16 }}>
-            <Copy>Use MedKit with an AI assistant →</Copy>
+            <Copy>{tr('settings.useWithAssistant')}</Copy>
           </Link>
           <Copy muted size={13} style={{ marginTop: 12 }}>
-            Sharing an export gives its recipient a copy. Deleting your records
-            here does not delete copies you previously shared.
+            {tr('settings.sharedCopies')}
           </Copy>
         </Panel>
         <Panel>
-          <SectionTitle title="Sample cabinet" />
+          <SectionTitle title={tr('settings.sampleCabinet')} />
           <Copy muted size={14}>
-            Explore synthetic examples in a separate space. Your own records
-            stay where they are.
+            {tr('settings.sampleDetail')}
           </Copy>
           <View style={{ marginTop: 16 }}>
             <Button
               label={
-                mode === 'demo' ? 'Return to my records' : 'Explore sample data'
+                mode === 'demo'
+                  ? tr('settings.returnToRecords')
+                  : tr('common.exploreSample')
               }
               kind="secondary"
               onPress={() => setMode(mode === 'demo' ? 'personal' : 'demo')}
@@ -178,16 +183,17 @@ export function SettingsScreen() {
         {mode === 'personal' && (
           <View style={{ gap: 12, paddingVertical: 16 }}>
             <Copy size={18} weight="medium">
-              {connected ? 'Delete connected records' : 'Delete local records'}
+              {connected
+                ? tr('settings.deleteConnected')
+                : tr('settings.deleteLocal')}
             </Copy>
             <Copy muted size={13}>
               {connected
-                ? 'Remove all records and pending changes from this connected space, and revoke every AI client. Other downloaded or exported copies remain. Your separate local records are unchanged.'
-                : 'Remove all medicines, plans, dose history, episodes, safety context, and audit records from this device.'}{' '}
-              Export anything you want to keep first.
+                ? tr('settings.deleteConnectedDetail')
+                : tr('settings.deleteLocalDetail')}
             </Copy>
             <Button
-              label="Delete all my records"
+              label={tr('settings.deleteAll')}
               kind="danger"
               onPress={() => {
                 setConfirm('');
@@ -197,34 +203,43 @@ export function SettingsScreen() {
           </View>
         )}
       </View>
+      {exportingSummary && (
+        <SummaryForm
+          onClose={() => setExportingSummary(false)}
+          onExported={() => setNotice(message('settings.exported'))}
+        />
+      )}
       {profile && <ProfileForm onClose={() => setProfile(false)} />}
       {deleting && (
         <FormDialog
           title={
             connected
-              ? 'Delete connected records?'
-              : 'Delete all local records?'
+              ? tr('settings.deleteConnectedQuestion')
+              : tr('settings.deleteLocalQuestion')
           }
           destructive
-          submitLabel="Permanently delete"
+          submitLabel={tr('settings.deletePermanently')}
           onClose={() => setDeleting(false)}
           onSubmit={async () => {
-            if (confirm !== 'DELETE')
-              throw new Error('Type DELETE to confirm.');
+            if (confirm.trim() !== tr('settings.deleteWord'))
+              throw new UserError(
+                message('settings.typeDelete', {
+                  word: { key: 'settings.deleteWord' },
+                }),
+              );
             await erase();
-            setMessage(
+            setNotice(
               connected
-                ? 'Connected records deleted. AI access revoked.'
-                : 'Your local records have been deleted.',
+                ? message('settings.deletedConnected')
+                : message('settings.deletedLocal'),
             );
           }}
         >
-          <Notice danger>
-            This cannot be undone. Files you exported and copies on other
-            devices remain unchanged.
-          </Notice>
+          <Notice danger>{tr('settings.deleteWarning')}</Notice>
           <Field
-            label="Type DELETE to confirm"
+            label={tr('settings.typeDeleteLabel', {
+              word: { key: 'settings.deleteWord' },
+            })}
             value={confirm}
             onChange={setConfirm}
           />

@@ -27,8 +27,7 @@ export class Members {
     );
   }
   requireAdmin(subject: string) {
-    if (!this.isAdmin(subject))
-      throw new RequestError(403, 'Only the host can manage invitations.');
+    if (!this.isAdmin(subject)) throw new RequestError(403, 'error.hostOnly');
   }
   async list(admin: string) {
     this.requireAdmin(admin);
@@ -40,10 +39,7 @@ export class Members {
     this.requireAdmin(admin);
     return this.db.atomic(async () => {
       if (this.config.accounts.some((a) => a.githubId === profile.githubId))
-        throw new RequestError(
-          409,
-          'This account is already configured by the host.',
-        );
+        throw new RequestError(409, 'error.accountConfigured');
       const existing = await this.db.get(
         'github-members',
         profile.githubId,
@@ -53,10 +49,7 @@ export class Members {
         !existing &&
         (await this.db.list('github-members', memberSchema)).length >= 100
       )
-        throw new RequestError(
-          409,
-          'This deployment has reached its invitation limit.',
-        );
+        throw new RequestError(409, 'error.invitationLimit');
       const member = {
         ...profile,
         ...(existing?.subject ? { subject: existing.subject } : {}),
@@ -79,10 +72,7 @@ export class Members {
         memberSchema,
       );
       if (!member || member.status === 'revoked')
-        throw new RequestError(
-          403,
-          'This GitHub account needs an invitation from the MedKit host.',
-        );
+        throw new RequestError(403, 'error.invitationNeeded');
       const subject = member.subject ?? randomUUID();
       if (!member.subject) await this.db.initialize(subject);
       await this.db.put('github-members', githubId, {
@@ -107,8 +97,7 @@ export class Members {
         githubId,
         memberSchema,
       );
-      if (!member)
-        throw new RequestError(404, 'This invitation is unavailable.');
+      if (!member) throw new RequestError(404, 'error.invitationUnavailable');
       await this.db.put('github-members', githubId, {
         ...member,
         status: 'revoked',
@@ -149,20 +138,13 @@ export async function lookupGitHubUser(
     },
   );
   if (response.status === 404)
-    throw new RequestError(404, 'No GitHub user was found with that username.');
+    throw new RequestError(404, 'error.githubUserMissing');
   if (
     response.status === 429 ||
     response.headers.get('x-ratelimit-remaining') === '0'
   )
-    throw new RequestError(
-      429,
-      'GitHub lookup is temporarily rate limited. Try again later.',
-    );
-  if (!response.ok)
-    throw new RequestError(
-      502,
-      'GitHub could not be checked. Try again later.',
-    );
+    throw new RequestError(429, 'error.githubRateLimited');
+  if (!response.ok) throw new RequestError(502, 'error.githubNotChecked');
   const user = z
     .object({
       id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),

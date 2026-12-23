@@ -5,6 +5,7 @@ import { ConnectedService } from '../src/storage/connected-client';
 import type { RecordStore } from '../src/application/service';
 import type { State } from '../src/domain/model';
 import { fixture, medicineInput } from './fixtures';
+import { english } from '../src/i18n';
 import { RequestError } from '../integrations/server/database';
 import { Records } from '../integrations/server/records';
 
@@ -28,7 +29,7 @@ it('reads cached records offline and blocks writes until a current server versio
     s = setup(f.state);
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Offline')));
   expect((await s.client.load()).medicines).toHaveLength(1);
-  expect(s.client.syncError).toContain('last downloaded');
+  expect(english.say(s.client.syncProblem)).toContain('last downloaded');
   await expect(
     s.client.execute({ operationId: randomUUID(), commands: [f.dose()] }),
   ).rejects.toThrow('Refresh');
@@ -47,7 +48,7 @@ it('asks for a new sign-in only when the server rejects the session', async () =
   vi.stubGlobal('fetch', fetcher);
   expect((await s.client.load()).medicines).toHaveLength(1);
   expect(s.client.signInRequired).toBe(true);
-  expect(s.client.syncError).toBe(
+  expect(english.say(s.client.syncProblem)).toBe(
     'Your session has expired. Showing the last downloaded records. Changes require a connection.',
   );
   fetcher.mockRejectedValue(new TypeError('Offline'));
@@ -81,7 +82,7 @@ it('does not replace downloaded records on a version conflict or another account
     new Response(JSON.stringify({ state: fixture().state, version: 6 })),
   );
   expect((await s.client.load()).profile.id).toBe(s.subject);
-  expect(s.client.syncError).toContain('does not match');
+  expect(english.say(s.client.syncProblem)).toContain('does not match');
 });
 it('reports server success even when the offline cache fails', async () => {
   const s = setup();
@@ -97,7 +98,7 @@ it('reports server success even when the offline cache fails', async () => {
     throw new Error('Disk full');
   };
   expect((await s.client.load()).medicines).toHaveLength(1);
-  expect(s.client.syncError).toContain('Saved online');
+  expect(english.say(s.client.syncProblem)).toContain('Saved online');
 });
 it('does not repopulate a cache from an in-flight response after sign-out', async () => {
   const s = setup();

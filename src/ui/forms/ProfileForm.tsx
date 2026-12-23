@@ -1,21 +1,25 @@
 import { useState } from 'react';
 import { type ProfileInput } from '../../domain/model';
 import { Choice, Copy, Field, FormDialog } from '../components';
+import { editList } from '../format';
+import { useI18n } from '../language';
 import { useRecords } from '../store';
 
 export function ProfileForm({ onClose }: { onClose(): void }) {
+  const { tr, list } = useI18n();
   const { state, run } = useRecords();
   const profile = state!.profile;
   const [allergyStatus, setStatus] = useState<ProfileInput['allergyStatus']>(
     profile.allergyStatus,
   );
-  const [allergies, setAllergies] = useState(profile.allergies.join(', '));
+  const [savedAllergies] = useState(() => list(profile.allergies));
+  const [allergies, setAllergies] = useState(savedAllergies);
   const [riskNotes, setNotes] = useState(profile.riskNotes);
   return (
     <FormDialog
-      title="Personal safety context"
+      title={tr('forms.profileTitle')}
       onClose={onClose}
-      submitLabel="Save context"
+      submitLabel={tr('forms.saveProfile')}
       onSubmit={(edit) =>
         run(
           [
@@ -26,10 +30,7 @@ export function ProfileForm({ onClose }: { onClose(): void }) {
                 allergyStatus,
                 allergies:
                   allergyStatus === 'recorded'
-                    ? allergies
-                        .split(',')
-                        .map((value) => value.trim())
-                        .filter(Boolean)
+                    ? editList(allergies, savedAllergies, profile.allergies)
                     : [],
                 riskStatus: riskNotes.trim() ? 'recorded' : 'unknown',
                 riskNotes,
@@ -41,32 +42,31 @@ export function ProfileForm({ onClose }: { onClose(): void }) {
       }
     >
       <Choice
-        label="Allergies"
+        label={tr('common.allergies')}
         value={allergyStatus}
         onChange={(value) => setStatus(value as ProfileInput['allergyStatus'])}
         options={[
-          { value: 'unknown', label: 'Not recorded / uncertain' },
-          { value: 'none-known', label: 'No known allergies (user reported)' },
-          { value: 'recorded', label: 'Record known allergies' },
+          { value: 'unknown', label: tr('forms.allergiesUnknown') },
+          { value: 'none-known', label: tr('forms.allergiesNoneKnown') },
+          { value: 'recorded', label: tr('forms.allergiesRecorded') },
         ]}
       />
       {allergyStatus === 'recorded' && (
         <Field
-          label="Known allergies (comma-separated)"
+          label={tr('forms.knownAllergies')}
           value={allergies}
           onChange={setAllergies}
         />
       )}
       <Field
-        label="Other safety context (optional)"
+        label={tr('forms.otherContext')}
         value={riskNotes}
         onChange={setNotes}
         multiline
-        hint="Relevant conditions, pregnancy or breastfeeding, age concerns, and other medicines or supplements."
+        hint={tr('forms.otherContextHint')}
       />
       <Copy muted size={13}>
-        Your context is included in consultation exports. MedKit does not
-        perform comprehensive allergy or interaction screening.
+        {tr('forms.profileLimit')}
       </Copy>
     </FormDialog>
   );

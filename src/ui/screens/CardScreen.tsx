@@ -4,7 +4,6 @@ import { ArrowLeft, Download } from 'lucide-react-native';
 import { AppState, Image, Platform, View } from 'react-native';
 import { imagePdf, type PdfPage } from '../../application/image-pdf';
 import {
-  cardText,
   medicationCard,
   medicationCardText,
   type MedicationCard,
@@ -14,13 +13,13 @@ import { saveExport } from '../../storage/export-file';
 import { drawCard } from '../card/draw';
 import { Button, Choice, Copy, Notice, Panel, Toggle } from '../components';
 import { PageHeading } from '../Shell';
+import { errorMessage, message as text, type Message } from '../../i18n';
+import { useDocumentI18n, useI18n } from '../language';
+import { DocumentLanguageChoice } from '../LanguageChoice';
 import { useRecords } from '../store';
 import { useTheme } from '../theme';
 
-const periods = [7, 30, 90].map((days) => ({
-  value: String(days),
-  label: `Last ${days} days`,
-}));
+const periods = [7, 30, 90];
 
 interface DrawnCard {
   card: MedicationCard;
@@ -31,12 +30,14 @@ interface DrawnCard {
 export function CardScreen() {
   const { state } = useRecords();
   const t = useTheme();
+  const { tr, say } = useI18n();
+  const i18n = useDocumentI18n();
   const [taken, setTaken] = useState(true);
   const [home, setHome] = useState(true);
   const [days, setDays] = useState('30');
   const [drawn, setDrawn] = useState<DrawnCard | null>(null);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const [error, setError] = useState<Message | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
   const [today, setToday] = useState(() => localDate());
   // The period and expiry warnings depend on the date, so a card left open
   // overnight is made again.
@@ -63,16 +64,18 @@ export function CardScreen() {
     ]);
   const card = useMemo(
     () =>
-      state ? medicationCard(state, { taken, home, days: Number(days) }) : null,
-    [records, taken, home, days, today],
+      state
+        ? medicationCard(state, { taken, home, days: Number(days) }, i18n)
+        : null,
+    [records, taken, home, days, today, i18n],
   );
 
   useEffect(() => {
     if (!card) return;
     let active = true;
-    setMessage('');
-    setError('');
-    void drawCard(card)
+    setMessage(null);
+    setError(null);
+    void drawCard(card, i18n)
       .then((pages) => {
         if (!active) return;
         setDrawn({
@@ -86,9 +89,7 @@ export function CardScreen() {
       .catch(() => {
         if (!active) return;
         setDrawn(null);
-        setError(
-          'The card could not be drawn. Your records have not changed. Reopen this page to try again.',
-        );
+        setError(text('card.notDrawn'));
       });
     return () => {
       active = false;
@@ -108,27 +109,31 @@ export function CardScreen() {
     if (!pages) return;
     const name = `medkit-medication-card-${localDate()}`;
     try {
-      setError('');
+      setError(null);
       if (pages.length)
         await saveExport(
           `${name}.pdf`,
-          imagePdf(pages, cardText.title),
+          imagePdf(pages, i18n.tr('card.title')),
           'application/pdf',
+          tr('common.exportTitle'),
         );
       else
-        await saveExport(`${name}.txt`, medicationCardText(card), 'text/plain');
-      setMessage('The card was handed to your device. Keep copies private.');
-    } catch {
-      setError(
-        'The card could not be saved. Your records have not changed. Try again.',
-      );
+        await saveExport(
+          `${name}.txt`,
+          medicationCardText(card, i18n),
+          'text/plain',
+          tr('common.exportTitle'),
+        );
+      setMessage(text('card.exported'));
+    } catch (cause) {
+      setError(errorMessage(cause, 'card.notSaved'));
     }
   };
   return (
     <>
       <View style={{ marginBottom: 18 }}>
         <Button
-          label="Today"
+          label={tr('shell.today')}
           icon={ArrowLeft}
           kind="quiet"
           small
@@ -136,8 +141,8 @@ export function CardScreen() {
         />
       </View>
       <PageHeading
-        title="Medication card"
-        description="What you took and what is at home, ready to show at a clinic."
+        title={tr('card.title')}
+        description={tr('card.description')}
       />
       <View
         style={{
@@ -149,12 +154,19 @@ export function CardScreen() {
         <View style={{ gap: 16, width: t.wide ? 340 : undefined }}>
           <Panel>
             <View style={{ gap: 12 }}>
-              <Toggle label="Doses taken" value={taken} onChange={setTaken} />
+              <Toggle
+                label={tr('card.dosesTaken')}
+                value={taken}
+                onChange={setTaken}
+              />
               {taken && (
                 <Choice
-                  label="Period"
+                  label={tr('card.periodLabel')}
                   value={days}
-                  options={periods}
+                  options={periods.map((period) => ({
+                    value: String(period),
+                    label: tr('card.lastDays', { days: period }),
+                  }))}
                   onChange={setDays}
                 />
               )}
@@ -166,18 +178,33 @@ export function CardScreen() {
                 marginVertical: 14,
               }}
             />
-            <Toggle label="Medicines at home" value={home} onChange={setHome} />
-            <View style={{ marginTop: 20 }}>
+            <Toggle
+              label={tr('card.medicinesAtHome')}
+              value={home}
+              onChange={setHome}
+            />
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderColor: t.line,
+                marginTop: 14,
+                paddingTop: 18,
+                gap: 20,
+              }}
+            >
+              <DocumentLanguageChoice label={tr('card.cardLanguage')} />
               <Button
-                label={Platform.OS === 'web' ? 'Save as PDF' : 'Share card'}
+                label={tr(
+                  Platform.OS === 'web' ? 'card.savePdf' : 'card.share',
+                )}
                 icon={Download}
                 disabled={empty || !pages}
                 onPress={() => void save()}
               />
             </View>
           </Panel>
-          {error && <Notice danger>{error}</Notice>}
-          {message && <Notice>{message}</Notice>}
+          {error && <Notice danger>{say(error)}</Notice>}
+          {message && <Notice>{say(message)}</Notice>}
         </View>
         <View
           style={{
@@ -186,11 +213,11 @@ export function CardScreen() {
           }}
         >
           {empty ? (
-            <Copy muted>Choose at least one section to show.</Copy>
+            <Copy muted>{tr('card.chooseSection')}</Copy>
           ) : Platform.OS === 'web' ? (
             <View
               accessibilityRole="image"
-              accessibilityLabel={medicationCardText(card)}
+              accessibilityLabel={medicationCardText(card, i18n)}
               style={{ width: '100%', maxWidth: 420, gap: 16 }}
             >
               {drawn?.urls.map((uri, index) => (
@@ -211,7 +238,7 @@ export function CardScreen() {
             </View>
           ) : (
             <Panel>
-              <Copy selectable>{medicationCardText(card)}</Copy>
+              <Copy selectable>{medicationCardText(card, i18n)}</Copy>
             </Panel>
           )}
         </View>

@@ -1,3 +1,4 @@
+import { userError } from '../i18n';
 import { validateState } from '../domain/invariants';
 import { type State } from '../domain/model';
 import { type RecordStore } from '../application/service';
@@ -9,14 +10,8 @@ export function openIndexedDb(
   return new Promise((resolve, reject) => {
     const request = factory.open(name, 1);
     request.onupgradeneeded = () => request.result.createObjectStore('records');
-    request.onerror = () =>
-      reject(
-        new Error(
-          'Local storage could not open. Check your browser storage settings.',
-        ),
-      );
-    request.onblocked = () =>
-      reject(new Error('Close other MedKit tabs, then try again.'));
+    request.onerror = () => reject(userError('error.storageBlocked'));
+    request.onblocked = () => reject(userError('error.otherTabs'));
     request.onsuccess = () => {
       const database = request.result;
       database.onversionchange = () => database.close();
@@ -29,15 +24,10 @@ export function openIndexedDb(
               try {
                 done(read.result ? validateState(read.result) : null);
               } catch {
-                fail(
-                  new Error(
-                    'The saved records could not be read. They have not been changed.',
-                  ),
-                );
+                fail(userError('error.recordsUnreadable'));
               }
             };
-            read.onerror = () =>
-              fail(new Error('The saved records could not be read.'));
+            read.onerror = () => fail(userError('error.recordsNotRead'));
           }),
         transact: (update) =>
           new Promise((done, fail) => {
@@ -58,16 +48,9 @@ export function openIndexedDb(
             };
             transaction.oncomplete = () => done(result);
             transaction.onabort = () =>
-              fail(
-                error ??
-                  new Error(
-                    'The change was not saved. Check available device storage and try again.',
-                  ),
-              );
+              fail(error ?? userError('error.storageWrite'));
             transaction.onerror = () => {
-              error ??= new Error(
-                'The change was not saved. Check available device storage and try again.',
-              );
+              error ??= userError('error.storageWrite');
             };
           }),
         clear: () =>
@@ -76,7 +59,7 @@ export function openIndexedDb(
             transaction.objectStore('records').clear();
             transaction.oncomplete = () => done();
             transaction.onabort = () =>
-              fail(new Error('The records could not be deleted. Try again.'));
+              fail(userError('error.recordsNotDeleted'));
           }),
         close: () => database.close(),
       });

@@ -16,7 +16,10 @@ import { Database, RequestError } from './database';
 import { Identity } from './identity';
 import { OAuth, configuredClientSchema, type RemoteGrant } from './oauth';
 import { Records } from './records';
-import { consentPage } from './consent';
+import { consentErrorPage, consentPage } from './consent';
+import { readCookie } from './cookies';
+import { requestLocalizer } from './language';
+import { english, UserError, type ErrorKey } from '../../src/i18n';
 import { GitHubLogin, githubReturnTo, type GitHubConfig } from './github-login';
 import { Members, lookupGitHubUser } from './members';
 import {
@@ -35,16 +38,12 @@ export interface ServerOptions {
   github?: GitHubConfig;
   githubFetch?: typeof fetch;
 }
+/** The app translates by code. `error` stays English for other clients. */
+export const failure = (key: ErrorKey) => ({
+  error: english.tr(key),
+  code: key,
+});
 const cookieName = 'medkit_session';
-function readCookie(req: Request, name: string) {
-  return (
-    req.headers.cookie
-      ?.split(';')
-      .map((s) => s.trim())
-      .find((s) => s.startsWith(`${name}=`))
-      ?.slice(name.length + 1) ?? ''
-  );
-}
 const sessionToken = (req: Request) => readCookie(req, cookieName);
 function rateLimit(limit: number): RequestHandler {
   const entries = new Map<string, { count: number; until: number }>();
@@ -55,9 +54,7 @@ function rateLimit(limit: number): RequestHandler {
       if (value.until <= now) entries.delete(key);
     const entry = entries.get(ip) ?? { count: 0, until: now + 60_000 };
     if (entries.size >= 10_000 || ++entry.count > limit) {
-      res
-        .status(429)
-        .json({ error: 'Too many requests. Try again in a minute.' });
+      res.status(429).json(failure('error.tooManyRequests'));
       return;
     }
     entries.set(ip, entry);
@@ -115,7 +112,7 @@ export function createServerApp(options: ServerOptions) {
       (!options.originValidated && req.headers.host !== base.host) ||
       (req.headers.origin && req.headers.origin !== base.origin)
     ) {
-      res.status(403).json({ error: 'This request origin is not allowed.' });
+      res.status(403).json(failure('error.originNotAllowed'));
       return;
     }
     next();
@@ -125,7 +122,7 @@ export function createServerApp(options: ServerOptions) {
   app.use(express.urlencoded({ extended: false, limit: '8kb' }));
   const sameOrigin: RequestHandler = (req, res, next) => {
     if (req.headers.origin !== base.origin) {
-      res.status(403).json({ error: 'Open MedKit to confirm this action.' });
+      res.status(403).json(failure('error.openMedkit'));
       return;
     }
     next();
@@ -136,10 +133,7 @@ export function createServerApp(options: ServerOptions) {
       req.headers['x-medkit-account'] &&
       req.headers['x-medkit-account'] !== subject
     )
-      throw new RequestError(
-        409,
-        'The signed-in account changed. Reload MedKit before continuing.',
-      );
+      throw new RequestError(409, 'error.accountChanged');
     return subject;
   };
   app.get('/api/capabilities', (_req, res) =>
@@ -155,8 +149,7 @@ export function createServerApp(options: ServerOptions) {
     sameOrigin,
     options.externalRateLimit ? (_req, _res, next) => next() : rateLimit(10),
     async (req, res) => {
-      if (!github)
-        throw new RequestError(404, 'GitHub sign-in is not configured.');
+      if (!github) throw new RequestError(404, 'error.githubNotConfigured');
       const input = z
         .object({
           returnTo: githubReturnTo.default('/connections'),
@@ -249,8 +242,7 @@ export function createServerApp(options: ServerOptions) {
   );
   const host = async (req: Request) => {
     const subject = await owner(req);
-    if (!members)
-      throw new RequestError(404, 'Invitations are not configured.');
+    if (!members) throw new RequestError(404, 'error.invitationsNotConfigured');
     members.requireAdmin(subject);
     return subject;
   };
@@ -258,7 +250,7 @@ export function createServerApp(options: ServerOptions) {
     '/api/members',
     ownerJson((subject) => {
       if (!members)
-        throw new RequestError(404, 'Invitations are not configured.');
+        throw new RequestError(404, 'error.invitationsNotConfigured');
       return members.list(subject);
     }),
   );
@@ -288,10 +280,7 @@ export function createServerApp(options: ServerOptions) {
       options.githubFetch,
     );
     if (profile.githubId !== input.githubId)
-      throw new RequestError(
-        409,
-        'This GitHub identity changed. Look up the username again.',
-      );
+      throw new RequestError(409, 'error.githubIdentityChanged');
     const result = await db.atomic(async () =>
       members!.invite(await host(req), profile),
     );
@@ -372,13 +361,13 @@ export function createServerApp(options: ServerOptions) {
           try {
             grant = await oauth.grant(id);
           } catch {
-            throw new RequestError(403, 'Write access expired or was revoked.');
+            throw new RequestError(403, 'error.writeAccessEnded');
           }
           if (
             grant.subject !== subject ||
             !grant.scopes.includes('records:write')
           )
-            throw new RequestError(403, 'Write access was revoked.');
+            throw new RequestError(403, 'error.writeAccessRevoked');
         },
       );
     }),
@@ -430,6 +419,7 @@ export function createServerApp(options: ServerOptions) {
           signedIn,
           !!github,
           subject,
+          requestLocalizer(req),
         ),
       );
   });
@@ -466,10 +456,7 @@ export function createServerApp(options: ServerOptions) {
               ? current !== undefined
               : current !== input.expectedSubject)
           )
-            throw new RequestError(
-              409,
-              'The signed-in account changed. Restart this connection from your AI client.',
-            );
+            throw new RequestError(409, 'error.accountChangedRestart');
           subject =
             input.expectedSubject === 'signed-out'
               ? await identity.owner(input.key ?? '')
@@ -562,7 +549,7 @@ export function createServerApp(options: ServerOptions) {
   );
   app.all('/mcp', (_req, res) => res.status(405).end());
   app.use('/api', (_req, res) =>
-    res.status(404).json({ error: 'Unknown API route.' }),
+    res.status(404).json(failure('error.unknownRoute')),
   );
   if (options.webRoot) {
     const root = path.resolve(options.webRoot);
@@ -583,7 +570,7 @@ export function createServerApp(options: ServerOptions) {
       (_req, res) => res.sendFile(path.join(root, 'index.html')),
     );
   }
-  const errors: ErrorRequestHandler = (error, _req, res, _next) => {
+  const errors: ErrorRequestHandler = (error, req, res, _next) => {
     if (res.headersSent) return;
     const status =
       error instanceof RequestError
@@ -591,14 +578,20 @@ export function createServerApp(options: ServerOptions) {
         : error instanceof z.ZodError || error instanceof DomainError
           ? 400
           : 500;
-    res.status(status).json({
-      error:
-        error instanceof RequestError || error instanceof DomainError
-          ? error.message
-          : status === 400
-            ? 'Check the supplied fields and try again.'
-            : 'The request could not be completed. No success has been confirmed.',
-    });
+    const key: ErrorKey =
+      error instanceof UserError && 'key' in error.detail
+        ? (error.detail.key as ErrorKey)
+        : status === 400
+          ? 'error.invalidFields'
+          : 'error.serverFailed';
+    res.status(status);
+    if (
+      req.path.startsWith('/connect/') &&
+      req.accepts(['json', 'html']) === 'html'
+    ) {
+      const i18n = requestLocalizer(req);
+      res.type('html').send(consentErrorPage(i18n.tr(key), i18n));
+    } else res.json(failure(key));
   };
   app.use(errors);
   return { app, identity, oauth, records };

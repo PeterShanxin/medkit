@@ -125,6 +125,7 @@ test('inventory, plan, actual dose, recovery, consultation export, and deletion'
   await page
     .getByRole('button', { name: 'Consultation summary', exact: true })
     .click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   const file = await downloaded;
   const content = await readFile((await file.path())!, 'utf8');
   expect(content).toContain('Example tablets');
@@ -242,6 +243,7 @@ test('sample data, advisor abstention, themes, and responsive routes', async ({
   await page
     .getByRole('button', { name: 'Export consultation summary', exact: true })
     .click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
   const consultation = await consultationDownload;
   expect(await readFile((await consultation.path())!, 'utf8')).toContain(
     'Which medicine can I take for a cough?',

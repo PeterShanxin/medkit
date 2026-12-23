@@ -15,6 +15,7 @@ MedKit is a local-first Expo application for responsive Web, iOS, and Android. T
 - Track overlapping health episodes, dated symptoms, consultations, reported diagnoses, and recovery in one timeline.
 - Export all records as JSON or a readable consultation summary. Delete local records with confirmation.
 - Prepare a medication card for a clinic visit. Preview it on the phone, choose the sections and period, and save a PDF. Doses taken and stock at home stay in separate sections.
+- Use the app in English or Simplified Chinese. It follows the device until you choose. The medication card and the consultation summary can use the other language.
 - Use light, dark, and system themes. Explore synthetic examples in a separate database.
 - Review local checks for expiry, duplicate recorded ingredients, incomplete context, and changed formulations.
 - Give a local MCP client scoped, expiring, read-only access to an explicitly exported snapshot.
@@ -84,4 +85,4 @@ Local mode sends no health records to a model or remote service. Connected mode 
 - [Agent guide](docs/AGENT_GUIDE.md)
 - [AGPL-3.0 license](LICENSE)
 
-Public Cloudflare hosting, GitHub sign-in and live ChatGPT have been checked in one personal deployment without real health data; see the [verification record](docs/VERIFICATION.md). Not yet verified or provided: GitHub sign-in on a second physical device, OpenClaw, native account synchronization, offline write merging, account recovery UI, live AI providers, reminders, packaging photos/OCR, multilingual UI, and native device testing.
+Public Cloudflare hosting, GitHub sign-in and live ChatGPT have been checked in one personal deployment without real health data; see the [verification record](docs/VERIFICATION.md). Not yet verified or provided: GitHub sign-in on a second physical device, OpenClaw, native account synchronization, offline write merging, account recovery UI, live AI providers, reminders, packaging photos/OCR, and native device testing.

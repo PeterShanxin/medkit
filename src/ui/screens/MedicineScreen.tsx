@@ -3,7 +3,12 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import { ArrowLeft, Edit3, Plus } from 'lucide-react-native';
 import { healthTimeline, medicineStock } from '../../application/queries';
-import { type Batch, type Dose, localDate } from '../../domain/model';
+import {
+  type Batch,
+  type Dose,
+  type Unit,
+  localDate,
+} from '../../domain/model';
 import {
   Button,
   Copy,
@@ -17,7 +22,10 @@ import {
 import { BatchForm, MedicineForm } from '../forms/MedicineForm';
 import { CorrectDoseForm, DoseForm } from '../forms/DoseForm';
 import { PlanForm } from '../forms/PlanForm';
-import { shortDate } from '../format';
+import { userError } from '../../i18n';
+import { showAppNotes } from '../../application/connected/changes';
+import { parseNumberInput } from '../format';
+import { useI18n } from '../language';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
 import { useTheme } from '../theme';
@@ -26,6 +34,8 @@ import { Timeline } from '../Timeline';
 export function MedicineScreen({ id }: { id: string }) {
   const { state, run } = useRecords();
   const t = useTheme();
+  const i18n = useI18n();
+  const { tr, date, list, unit, quantity } = i18n;
   const [dialog, setDialog] = useState<
     'edit' | 'batch' | 'dose' | 'plan' | 'archive' | null
   >(null);
@@ -37,11 +47,11 @@ export function MedicineScreen({ id }: { id: string }) {
   if (!medicine || !state)
     return (
       <Empty
-        title="Medicine not found"
-        detail="This record may have been removed when data was deleted."
+        title={tr('medicine.notFound')}
+        detail={tr('medicine.notFoundDetail')}
         action={
           <Button
-            label="Back to cabinet"
+            label={tr('medicine.backToCabinet')}
             onPress={() => router.replace('/cabinet')}
           />
         }
@@ -50,14 +60,14 @@ export function MedicineScreen({ id }: { id: string }) {
   const stock = medicineStock(state, id);
   const batches = state.batches.filter((item) => item.medicineId === id);
   const doses = state.doses.filter((item) => item.medicineId === id);
-  const history = healthTimeline(state).filter((entry) =>
+  const history = healthTimeline(state, i18n).filter((entry) =>
     doses.some((dose) => dose.id === entry.doseId),
   );
   return (
     <>
       <View style={{ marginBottom: 18 }}>
         <Button
-          label="Cabinet"
+          label={tr('shell.cabinet')}
           icon={ArrowLeft}
           kind="quiet"
           small
@@ -70,14 +80,14 @@ export function MedicineScreen({ id }: { id: string }) {
       >
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           <Button
-            label="Edit medicine"
+            label={tr('medicine.edit')}
             icon={Edit3}
             kind="secondary"
             onPress={() => setDialog('edit')}
           />
           {!medicine.archived && (
             <Button
-              label="Record a dose"
+              label={tr('common.recordDose')}
               icon={Plus}
               onPress={() => setDialog('dose')}
             />
@@ -86,7 +96,7 @@ export function MedicineScreen({ id }: { id: string }) {
       </PageHeading>
       {medicine.archived && (
         <View style={{ marginBottom: 20 }}>
-          <Notice>Archived. Your historical records are preserved.</Notice>
+          <Notice>{tr('medicine.archivedNotice')}</Notice>
         </View>
       )}
       <View
@@ -97,7 +107,7 @@ export function MedicineScreen({ id }: { id: string }) {
         }}
       >
         <Panel style={{ flex: 1 }}>
-          <SectionTitle title="Formulation" />
+          <SectionTitle title={tr('medicine.formulation')} />
           {medicine.ingredients.length ? (
             medicine.ingredients.map((item, index) => (
               <View
@@ -110,54 +120,63 @@ export function MedicineScreen({ id }: { id: string }) {
               >
                 <Copy weight="medium">{item.name}</Copy>
                 <Copy muted size={13}>
-                  {item.amount ?? 'Unknown strength'}{' '}
-                  {item.amount ? item.unit : ''} / {item.per} {medicine.unit}
+                  {item.amount
+                    ? tr('medicine.strength', {
+                        amount: item.amount,
+                        unit: item.unit,
+                        per: quantity(item.per, medicine.unit),
+                      })
+                    : tr('medicine.strengthUnknown', {
+                        per: quantity(item.per, medicine.unit),
+                      })}
                 </Copy>
               </View>
             ))
           ) : (
-            <Copy muted>No ingredients recorded.</Copy>
+            <Copy muted>{tr('medicine.noIngredients')}</Copy>
           )}
           <Copy size={12} muted style={{ marginTop: 16 }}>
             {medicine.labelChecked
-              ? 'Label checked by you. Not clinically verified.'
-              : 'Ingredients and strength not checked against the package.'}
+              ? tr('medicine.labelChecked')
+              : tr('medicine.labelNotChecked')}
           </Copy>
           <Copy size={12} muted style={{ marginTop: 9 }}>
             {medicine.classification === 'unknown'
-              ? 'OTC / prescription status not verified'
-              : `${medicine.classification.toUpperCase()} · ${medicine.classificationSource}`}
+              ? tr('medicine.classificationUnknown')
+              : `${tr(`medicine.classification_${medicine.classification}`)} · ${medicine.classificationSource}`}
           </Copy>
           {!!medicine.notes && (
             <Copy size={13} style={{ marginTop: 18 }}>
-              {medicine.notes}
+              {showAppNotes(medicine.notes, i18n)}
             </Copy>
           )}
           {!!medicine.aliases.length && (
             <Copy size={12} muted style={{ marginTop: 12 }}>
-              Also known as: {medicine.aliases.join(', ')}
+              {tr('medicine.alsoKnownAs', { names: list(medicine.aliases) })}
             </Copy>
           )}
         </Panel>
         <Panel style={{ flex: 1, backgroundColor: t.soft }}>
-          <SectionTitle title="On hand" />
+          <SectionTitle title={tr('medicine.onHand')} />
           <Copy weight="display" size={48}>
             {stock.total}
             <Copy size={16} muted>
               {' '}
-              {medicine.unit}
+              {unit(medicine.unit)}
             </Copy>
           </Copy>
           <Copy size={13} muted style={{ marginTop: 6 }}>
-            {stock.available} within recorded expiry
-            {stock.expired > 0 ? ` · ${stock.expired} expired` : ''}
+            {tr('medicine.withinExpiry', { amount: stock.available })}
+            {stock.expired > 0
+              ? ` · ${tr('medicine.expiredAmount', { amount: stock.expired })}`
+              : ''}
             {stock.unknownExpiry > 0
-              ? ` · ${stock.unknownExpiry} expiry unknown`
+              ? ` · ${tr('medicine.unknownExpiryAmount', { amount: stock.unknownExpiry })}`
               : ''}
           </Copy>
           <View style={{ marginTop: 24 }}>
             <Button
-              label="Add a medication plan"
+              label={tr('medicine.addPlan')}
               kind="secondary"
               disabled={medicine.archived}
               onPress={() => setDialog('plan')}
@@ -165,9 +184,9 @@ export function MedicineScreen({ id }: { id: string }) {
           </View>
         </Panel>
       </View>
-      <SectionTitle title="Inventory batches">
+      <SectionTitle title={tr('medicine.batches')}>
         <Button
-          label="Add batch"
+          label={tr('medicine.addBatch')}
           icon={Plus}
           kind="secondary"
           small
@@ -195,20 +214,21 @@ export function MedicineScreen({ id }: { id: string }) {
             >
               <View style={{ flex: 1 }}>
                 <Copy weight="medium">
-                  {batch.location || `Batch ${index + 1}`}
+                  {batch.location ||
+                    tr('medicine.batch', { number: index + 1 })}
                 </Copy>
                 <Copy size={13} muted style={{ marginTop: 4 }}>
                   {batch.expiresOn
-                    ? `Expiry ${shortDate(batch.expiresOn)}`
-                    : 'Expiry not recorded'}
+                    ? tr('medicine.expiry', { date: date(batch.expiresOn) })
+                    : tr('common.expiryNotRecorded')}
                   {batch.acquiredOn
-                    ? ` · acquired ${shortDate(batch.acquiredOn)}`
+                    ? ` · ${tr('medicine.acquired', { date: date(batch.acquiredOn) })}`
                     : ''}
                 </Copy>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
                 <Copy weight="medium">
-                  {batch.quantity} {medicine.unit}
+                  {quantity(batch.quantity, medicine.unit)}
                 </Copy>
                 <Copy
                   size={12}
@@ -221,31 +241,31 @@ export function MedicineScreen({ id }: { id: string }) {
                   }}
                 >
                   {batch.discarded
-                    ? 'Discarded'
+                    ? tr('common.discarded')
                     : batch.expiresOn && batch.expiresOn < localDate()
-                      ? 'Expired'
+                      ? tr('common.expired')
                       : batch.quantity <= batch.lowStockAt
-                        ? 'Low stock'
-                        : 'In cabinet'}
+                        ? tr('common.lowStock')
+                        : tr('common.inCabinet')}
                 </Copy>
               </View>
             </View>
             {!batch.discarded && (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 <Button
-                  label={`Edit batch ${index + 1}`}
+                  label={tr('medicine.editBatch', { number: index + 1 })}
                   kind="quiet"
                   small
                   onPress={() => setEditBatch(batch)}
                 />
                 <Button
-                  label={`Adjust batch ${index + 1}`}
+                  label={tr('medicine.adjustBatch', { number: index + 1 })}
                   kind="quiet"
                   small
                   onPress={() => setAdjust(batch)}
                 />
                 <Button
-                  label={`Discard batch ${index + 1}`}
+                  label={tr('medicine.discardBatch', { number: index + 1 })}
                   kind="quiet"
                   small
                   onPress={() => setDiscard(batch)}
@@ -256,21 +276,25 @@ export function MedicineScreen({ id }: { id: string }) {
         ))
       ) : (
         <Empty
-          title="No batches yet"
-          detail="Add the quantity and expiry for each package you own."
+          title={tr('medicine.noBatches')}
+          detail={tr('medicine.noBatchesDetail')}
         />
       )}
       <View style={{ marginTop: 30 }}>
-        <SectionTitle title="Dose history" />
+        <SectionTitle title={tr('medicine.doseHistory')} />
         {history.length ? (
           <Timeline entries={history} doses={doses} onCorrect={setCorrection} />
         ) : (
-          <Copy muted>No actual doses recorded for this medicine.</Copy>
+          <Copy muted>{tr('medicine.noDoses')}</Copy>
         )}
       </View>
       <View style={{ marginTop: 30 }}>
         <Button
-          label={medicine.archived ? 'Restore medicine' : 'Archive medicine'}
+          label={
+            medicine.archived
+              ? tr('medicine.restoreTitle')
+              : tr('medicine.archiveTitle')
+          }
           kind="quiet"
           onPress={() => setDialog('archive')}
         />
@@ -289,9 +313,15 @@ export function MedicineScreen({ id }: { id: string }) {
       )}
       {dialog === 'archive' && (
         <FormDialog
-          title={medicine.archived ? 'Restore medicine' : 'Archive medicine'}
+          title={
+            medicine.archived
+              ? tr('medicine.restoreTitle')
+              : tr('medicine.archiveTitle')
+          }
           onClose={() => setDialog(null)}
-          submitLabel={medicine.archived ? 'Restore' : 'Archive'}
+          submitLabel={
+            medicine.archived ? tr('medicine.restore') : tr('medicine.archive')
+          }
           onSubmit={(edit) =>
             run(
               [{ type: 'medicine.archive', id, archived: !medicine.archived }],
@@ -301,8 +331,8 @@ export function MedicineScreen({ id }: { id: string }) {
         >
           <Copy>
             {medicine.archived
-              ? 'This medicine will return to your cabinet.'
-              : 'This removes the medicine from your active cabinet. Batches and historical doses remain available in Archived. Complete or discontinue active and paused plans first.'}
+              ? tr('medicine.restoreDetail')
+              : tr('medicine.archiveDetail')}
           </Copy>
         </FormDialog>
       )}
@@ -322,18 +352,15 @@ export function MedicineScreen({ id }: { id: string }) {
       )}
       {discard && (
         <FormDialog
-          title="Discard this batch?"
-          submitLabel="Mark discarded"
+          title={tr('medicine.discardTitle')}
+          submitLabel={tr('medicine.discardConfirm')}
           destructive
           onClose={() => setDiscard(null)}
           onSubmit={(edit) =>
             run([{ type: 'batch.discard', id: discard.id }], edit)
           }
         >
-          <Copy>
-            Only confirm after you have discarded this stock. The batch stays in
-            history and will no longer count as available.
-          </Copy>
+          <Copy>{tr('medicine.discardDetail')}</Copy>
         </FormDialog>
       )}
       {correction && (
@@ -352,25 +379,27 @@ function AdjustStockForm({
   onClose,
 }: {
   batch: Batch;
-  unit: string;
+  unit: Unit;
   onClose(): void;
 }) {
   const { run } = useRecords();
+  const i18n = useI18n();
+  const { tr } = i18n;
   const [quantity, setQuantity] = useState(batch.quantity.toString());
   const [reason, setReason] = useState('');
   return (
     <FormDialog
-      title="Adjust stock"
+      title={tr('medicine.adjustTitle')}
       onClose={onClose}
-      submitLabel="Update stock"
+      submitLabel={tr('medicine.adjustConfirm')}
       onSubmit={async (edit) => {
-        if (!quantity.trim()) throw new Error('Enter a quantity.');
+        if (!quantity.trim()) throw userError('error.enterQuantity');
         await run(
           [
             {
               type: 'batch.adjust',
               id: batch.id,
-              quantity: Number(quantity),
+              quantity: parseNumberInput(quantity),
               reason,
             },
           ],
@@ -379,19 +408,19 @@ function AdjustStockForm({
       }}
     >
       <Field
-        label={`Actual quantity (${unit})`}
+        label={tr('medicine.actualQuantity', { unit: i18n.unit(unit) })}
         value={quantity}
         onChange={setQuantity}
         keyboard="decimal-pad"
       />
       <Field
-        label="Reason"
+        label={tr('medicine.reason')}
         value={reason}
         onChange={setReason}
-        placeholder="Recount, damaged pack…"
+        placeholder={tr('medicine.reasonExample')}
       />
       <Copy muted size={13}>
-        This adjusts inventory only. It does not record consumption.
+        {tr('medicine.adjustDetail')}
       </Copy>
     </FormDialog>
   );

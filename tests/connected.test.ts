@@ -1,3 +1,4 @@
+import { english, localizer } from '../src/i18n';
 import { openDatabase } from '../integrations/server/sqlite';
 import { z } from 'zod';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,11 +17,14 @@ import { fixture, now, medicineInput, mutate } from './fixtures';
 import {
   changeCommands,
   describeChange,
+  reviewDescription,
 } from '../src/application/connected/changes';
 import {
   connectionScopes,
+  type OwnerReview,
   type ProposalInput,
 } from '../src/application/connected/contracts';
+import { healthTimeline } from '../src/application/queries';
 import { emptyState } from '../src/domain/model';
 
 const cleanup: (() => Promise<void> | void)[] = [];
@@ -214,7 +218,7 @@ describe('connected record integrity', () => {
       'Synthetic test record\nAssistant read the label as OTC (unverified): Package shows OTC, licence H13023693',
     );
     expect(
-      describeChange(change, state).details.find(
+      describeChange(change, state, english).details.find(
         (d) => d.label === 'Label classification',
       )?.value,
     ).toContain('licence H13023693');
@@ -576,6 +580,52 @@ describe('OAuth and HTTP MCP', () => {
         .state.doses,
     ).toHaveLength(1);
   });
+  it("renders the authorization pages in the browser's language and keeps API errors in English with a code", async () => {
+    const s = await setup();
+    const start = await fetch(
+      `${s.base}/authorize?${new URLSearchParams({
+        response_type: 'code',
+        client_id: 'test-client',
+        redirect_uri: 'http://127.0.0.1/callback',
+        code_challenge: 'c'.repeat(43),
+        code_challenge_method: 'S256',
+        scope: connectionScopes.join(' '),
+        resource: s.base + '/mcp',
+      })}`,
+      { redirect: 'manual' },
+    );
+    const consent = new URL(start.headers.get('location')!, s.base);
+    const page = async (url: string | URL, headers: Record<string, string>) => {
+      const response = await fetch(url, {
+        headers: { Accept: 'text/html', ...headers },
+      });
+      return await response.text();
+    };
+    expect(await page(consent, {})).toContain('<html lang="en">');
+    const accepted = await page(consent, {
+      'Accept-Language': 'fr, en;q=0.5, zh-SG;q=0.8',
+    });
+    expect(accepted).toContain('<html lang="zh-CN">');
+    expect(accepted).toContain('允许添加和更正记录');
+    // A language chosen in the app wins over the browser.
+    expect(
+      await page(consent, {
+        'Accept-Language': 'zh-CN',
+        Cookie: 'other=1; medkit_language=en',
+      }),
+    ).toContain('Allow adding and correcting records');
+
+    const missing = `${s.base}/connect/consent?request=${randomUUID()}`;
+    const failed = await page(missing, { Cookie: 'medkit_language=zh-CN' });
+    expect(failed).toContain('连接没有完成');
+    expect(failed).toContain('这次连接请求已失效。');
+
+    const refused = await s.request('/api/records');
+    expect(await refused.json()).toEqual({
+      error: 'Sign in again to access this space.',
+      code: 'error.spaceSignIn',
+    });
+  });
   it('enforces read scopes, separate write consent, per-account isolation and revocation', async () => {
     const s = await setup();
     const read = await s.tokens(['cabinet:read']);
@@ -931,6 +981,59 @@ describe('direct saves confirmed in the assistant chat', () => {
       recorded: false,
       review: { status: 'undone' },
     });
+  });
+  it('gives the owner Chinese descriptions while assistants and records stay English', async () => {
+    const s = await setup();
+    const tokens = await s.tokens();
+    const client = await s.client(tokens.access_token);
+    const { id } = (
+      (
+        await client.callTool({
+          name: 'save_record_change',
+          arguments: s.input() as unknown as Record<string, unknown>,
+        })
+      ).structuredContent as { review: { id: string } }
+    ).review;
+    const cookie = await s.login();
+    const [review] = (await (
+      await s.request('/api/reviews', undefined, { cookie })
+    ).json()) as OwnerReview[];
+    expect(review!.title).toBe('Record actual dose');
+    expect(reviewDescription(review!, localizer('zh-CN'))).toMatchObject({
+      title: '记录实际用药',
+      details: expect.arrayContaining([
+        { label: '用量', value: '1 片' },
+        { label: '计划', value: '未关联' },
+      ]),
+    });
+    // Saved before translations existed: known names are translated, values stay.
+    const { translations: _, ...older } = review!;
+    expect(reviewDescription(older, localizer('zh-CN'))).toMatchObject({
+      title: '记录实际用药',
+      details: expect.arrayContaining([{ label: '用量', value: '1 tablet' }]),
+    });
+
+    await s.request(
+      `/api/reviews/${id}/undo`,
+      {},
+      { cookie: `${cookie}; medkit_language=zh-CN` },
+    );
+    const status = await client.callTool({
+      name: 'get_record_change_status',
+      arguments: { id },
+    });
+    const timeline = await client.callTool({
+      name: 'get_health_timeline',
+      arguments: { limit: 20 },
+    });
+    for (const result of [status, timeline])
+      expect(JSON.stringify(result)).not.toMatch(
+        /translations|已用药|撤销|记录实际用药/,
+      );
+    const { state } = await s.db.records(s.a.subject);
+    expect(JSON.stringify(healthTimeline(state, localizer('zh-CN')))).toContain(
+      '由 AI 助手保存，后来在 MedKit 中撤销。',
+    );
   });
   it('falls back to review for the owner setting, review-only kinds and older grants', async () => {
     const s = await setup();

@@ -1,11 +1,11 @@
+import type { Localizer } from '../../i18n';
 import {
-  cardText,
   hasUnverified,
   type CardMedicine,
   type MedicationCard,
 } from '../../application/medication-card';
 import type { PdfPage } from '../../application/image-pdf';
-import { fonts } from '../theme';
+import { canvasFont, fonts } from '../theme';
 
 // Phone proportions, in CSS pixels and PDF points.
 const WIDTH = 390;
@@ -37,7 +37,11 @@ interface Block {
   repeat?: Block[];
 }
 
-export async function drawCard(card: MedicationCard): Promise<PdfPage[]> {
+export async function drawCard(
+  card: MedicationCard,
+  i18n: Localizer,
+): Promise<PdfPage[]> {
+  const { tr } = i18n;
   // A missing font falls back to a system one, as in the rest of the app.
   await Promise.allSettled(
     Object.values(fonts).map((family) =>
@@ -46,8 +50,9 @@ export async function drawCard(card: MedicationCard): Promise<PdfPage[]> {
   );
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d');
+  // i18n-exempt: the page shows its own message
   if (!context) throw new Error('The card could not be drawn.');
-  const pages = paginate(layout(card, context));
+  const pages = paginate(layout(card, context, i18n));
   const drawn: PdfPage[] = [];
   for (const [index, blocks] of pages.entries()) {
     const content = blocks.reduce((sum, block) => sum + block.height, 0);
@@ -72,9 +77,11 @@ export async function drawCard(card: MedicationCard): Promise<PdfPage[]> {
     const footer = textBlock(
       context,
       [
-        cardText.title,
-        `made ${card.madeOn}`,
-        ...(pages.length > 1 ? [`page ${index + 1} of ${pages.length}`] : []),
+        tr('card.title'),
+        tr('card.footerMadeOn', { time: card.madeOn }),
+        ...(pages.length > 1
+          ? [tr('card.footerPage', { page: index + 1, pages: pages.length })]
+          : []),
       ].join(' · '),
       { size: 11, color: muted },
     );
@@ -118,43 +125,48 @@ function paginate(blocks: Block[]): Block[][] {
 function layout(
   card: MedicationCard,
   context: CanvasRenderingContext2D,
+  { tr }: Localizer,
 ): Block[] {
   const text = (value: string, style: TextStyle) =>
     textBlock(context, value, style);
   const blocks: Block[] = [
-    text(cardText.title, { size: 30, font: fonts.display, after: 6 }),
+    text(tr('card.title'), { size: 30, weight: 'display', after: 6 }),
   ];
   if (card.sample)
     blocks.push(
-      text(cardText.sample, {
+      text(tr('card.sample'), {
         size: 13,
-        font: fonts.bold,
+        weight: 'bold',
         color: warning,
         after: 4,
       }),
     );
   blocks.push(
-    text(`Made ${card.madeOn}`, { size: 14, font: fonts.medium, after: 4 }),
-    text(cardText.source, { size: 13, color: muted, after: 4 }),
+    text(tr('card.madeOn', { time: card.madeOn }), {
+      size: 14,
+      weight: 'medium',
+      after: 4,
+    }),
+    text(tr('card.source'), { size: 13, color: muted, after: 4 }),
   );
   if (hasUnverified(card))
     blocks.push(
-      text(cardText.unverified, { size: 13, color: muted, after: 4 }),
+      text(tr('card.unverifiedDetail'), { size: 13, color: muted, after: 4 }),
     );
   blocks.push(space(16));
 
   if (card.taken) {
     const heading = (title: string) =>
       sectionHeading(context, title, card.taken!.period, true);
-    const repeated = heading(`${cardText.taken}, continued`);
-    blocks.push(heading(cardText.taken));
+    const repeated = heading(tr('card.takenContinued'));
+    blocks.push(heading(tr('card.taken')));
     if (!card.taken.days.length)
-      blocks.push(text(cardText.noDoses, { size: 14, after: 12 }));
+      blocks.push(text(tr('card.noDoses'), { size: 14, after: 12 }));
     for (const day of card.taken.days) {
       const date = {
         ...text(day.date, {
           size: 13,
-          font: fonts.bold,
+          weight: 'bold',
           color: accent,
           before: 6,
           after: 2,
@@ -165,7 +177,9 @@ function layout(
       blocks.push(date);
       day.doses.forEach((dose) =>
         blocks.push({
-          ...row(context, dose, [{ value: dose.time, color: muted }]),
+          ...row(context, dose, tr('card.unverified'), [
+            { value: dose.time, color: muted },
+          ]),
           repeat: [repeated, date],
         }),
       );
@@ -175,16 +189,17 @@ function layout(
 
   if (card.home) {
     const heading = (title: string) =>
-      sectionHeading(context, title, cardText.homeDetail, false);
-    const repeated = heading(`${cardText.home}, continued`);
-    blocks.push(heading(cardText.home));
+      sectionHeading(context, title, tr('card.homeDetail'), false);
+    const repeated = heading(tr('card.homeContinued'));
+    blocks.push(heading(tr('card.home')));
     if (!card.home.length)
-      blocks.push(text(cardText.noStock, { size: 14, after: 12 }));
+      blocks.push(text(tr('card.noStock'), { size: 14, after: 12 }));
     card.home.forEach((item) =>
       blocks.push({
         ...row(
           context,
           item,
+          tr('card.unverified'),
           item.warnings.map((value) => ({ value, color: warning })),
         ),
         repeat: [repeated],
@@ -206,7 +221,7 @@ function sectionHeading(
   const parts = [
     textBlock(context, title, {
       size: 18,
-      font: fonts.bold,
+      weight: 'bold',
       color,
       width,
       x: MARGIN + 14,
@@ -231,13 +246,14 @@ function sectionHeading(
 function row(
   context: CanvasRenderingContext2D,
   medicine: CardMedicine,
+  unverified: string,
   details: { value: string; color: string }[],
 ): Block {
   const width = INNER - AMOUNT_WIDTH - 12;
   const left = [
     textBlock(context, medicine.name, {
       size: 16,
-      font: fonts.medium,
+      weight: 'medium',
       width,
       after: 1,
     }),
@@ -255,14 +271,12 @@ function row(
     ),
     ...(medicine.checked
       ? []
-      : [
-          textBlock(context, 'Unverified', { size: 13, color: warning, width }),
-        ]),
+      : [textBlock(context, unverified, { size: 13, color: warning, width })]),
   ];
   const right = [
     textBlock(context, medicine.amount, {
       size: 16,
-      font: fonts.medium,
+      weight: 'medium',
       width: AMOUNT_WIDTH,
       right: true,
       after: 1,
@@ -296,7 +310,7 @@ function row(
 
 interface TextStyle {
   size: number;
-  font?: string;
+  weight?: keyof typeof fonts;
   color?: string;
   width?: number;
   x?: number;
@@ -311,7 +325,7 @@ function textBlock(
   style: TextStyle,
 ): Block {
   const { size, color = ink, width = INNER, x = MARGIN } = style;
-  const font = `${size}px "${style.font ?? fonts.regular}", sans-serif`;
+  const font = canvasFont(size, style.weight ?? 'regular', value);
   const lineHeight = Math.round(size * 1.4);
   context.font = font;
   const lines = wrap(context, value, width);
@@ -338,7 +352,7 @@ function space(height: number): Block {
   return { height, gap: true, draw() {} };
 }
 
-/** Breaks at spaces, between Chinese characters, and inside overlong words. */
+/** Breaks at spaces, between Chinese characters and inside overlong words, but not before closing punctuation. */
 function wrap(
   context: CanvasRenderingContext2D,
   value: string,
@@ -346,7 +360,7 @@ function wrap(
 ): string[] {
   const parts =
     value.match(
-      /\s+|[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]|[^\s\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]+/gu,
+      /\s+|（*[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF][、。，；：！？）]*|[^\s\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]+[、。，；：！？）]*/gu,
     ) ?? [];
   const lines: string[] = [];
   let current = '';
@@ -377,6 +391,7 @@ async function toJpeg(
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, 'image/jpeg', 0.92),
   );
+  // i18n-exempt: the page shows its own message
   if (!blob) throw new Error('The card could not be drawn.');
   return new Uint8Array(await blob.arrayBuffer());
 }

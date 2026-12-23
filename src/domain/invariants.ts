@@ -14,12 +14,12 @@ export function validateState(value: unknown): State {
   ];
   const allIds = lists.flatMap((list) => list.map((item) => item.id));
   if (new Set(allIds).size !== allIds.length)
-    throw new DomainError('The records contain duplicate identifiers.');
+    throw new DomainError('error.duplicateIds');
   const medicineIds = new Set(state.medicines.map((item) => item.id));
   const episodeIds = new Set(state.episodes.map((item) => item.id));
   for (const item of [...state.batches, ...state.regimens, ...state.doses]) {
     if (!medicineIds.has(item.medicineId))
-      throw new DomainError('A medicine reference is missing.');
+      throw new DomainError('error.medicineReference');
   }
   for (const item of [
     ...state.regimens,
@@ -28,14 +28,14 @@ export function validateState(value: unknown): State {
     ...state.consultations,
   ]) {
     if (item.episodeId && !episodeIds.has(item.episodeId))
-      throw new DomainError('An episode reference is missing.');
+      throw new DomainError('error.episodeReference');
   }
   for (const dose of state.doses) {
     if (
       dose.medicine.id !== dose.medicineId ||
       Date.parse(dose.at) > Date.parse(dose.recordedAt)
     )
-      throw new DomainError('A dose has an inconsistent historical record.');
+      throw new DomainError('error.doseHistory');
     if (
       (dose.voidedAt === null &&
         (dose.stockReturned || dose.correctionReason !== '')) ||
@@ -44,7 +44,7 @@ export function validateState(value: unknown): State {
           Date.parse(dose.voidedAt) < Date.parse(dose.recordedAt))) ||
       (dose.stockReturned && !dose.deductStock)
     )
-      throw new DomainError('A dose correction has inconsistent metadata.');
+      throw new DomainError('error.doseCorrection');
     if (
       dose.batchId &&
       !state.batches.some(
@@ -52,7 +52,7 @@ export function validateState(value: unknown): State {
           batch.id === dose.batchId && batch.medicineId === dose.medicineId,
       )
     )
-      throw new DomainError('A dose has an invalid batch reference.');
+      throw new DomainError('error.doseBatch');
     if (
       dose.regimenId &&
       !state.regimens.some(
@@ -60,29 +60,25 @@ export function validateState(value: unknown): State {
           plan.id === dose.regimenId && plan.medicineId === dose.medicineId,
       )
     )
-      throw new DomainError('A dose has an invalid plan reference.');
+      throw new DomainError('error.dosePlan');
     if (dose.unit !== dose.medicine.unit)
-      throw new DomainError(
-        'A dose unit does not match its historical record.',
-      );
+      throw new DomainError('error.doseUnit');
     if (dose.deductStock && (dose.outcome !== 'taken' || !dose.batchId))
-      throw new DomainError(
-        'Only a confirmed dose from a batch can reduce stock.',
-      );
+      throw new DomainError('error.doseStock');
     if (
       dose.outcome !== 'taken' &&
       !state.regimens.some(
         (plan) => plan.id === dose.regimenId && plan.kind === 'scheduled',
       )
     )
-      throw new DomainError('A missed or skipped dose needs a scheduled plan.');
+      throw new DomainError('error.doseSchedule');
   }
   for (const plan of state.regimens) {
     if (
       plan.medicine.id !== plan.medicineId ||
       plan.unit !== plan.medicine.unit
     )
-      throw new DomainError('A plan has an inconsistent historical record.');
+      throw new DomainError('error.planHistory');
   }
   for (const episode of state.episodes) {
     if (
@@ -90,7 +86,7 @@ export function validateState(value: unknown): State {
       (episode.resolvedAt &&
         Date.parse(episode.resolvedAt) < Date.parse(episode.onsetAt))
     )
-      throw new DomainError('An episode has inconsistent dates.');
+      throw new DomainError('error.episodeDates');
   }
   for (const event of [
     ...state.observations,
@@ -104,7 +100,7 @@ export function validateState(value: unknown): State {
         (episode.resolvedAt &&
           Date.parse(event.at) > Date.parse(episode.resolvedAt)))
     )
-      throw new DomainError('A historical event falls outside its episode.');
+      throw new DomainError('error.eventOutsideEpisode');
   }
   return state;
 }

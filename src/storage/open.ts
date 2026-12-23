@@ -1,3 +1,4 @@
+import { userError } from '../i18n';
 import { openDatabaseAsync } from 'expo-sqlite';
 import { type RecordStore } from '../application/service';
 import { validateState } from '../domain/invariants';
@@ -29,7 +30,7 @@ export async function openStore(name: string): Promise<RecordStore> {
           JSON.stringify(result),
         );
       });
-      if (!result) throw new Error('The change was not saved. Try again.');
+      if (!result) throw userError('error.notSaved');
       return result;
     },
     async clear() {

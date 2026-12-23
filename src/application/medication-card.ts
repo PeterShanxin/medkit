@@ -1,3 +1,4 @@
+import { toDate, type Language, type Localizer } from '../i18n';
 import {
   localDate,
   type Dose,
@@ -36,63 +37,63 @@ export interface MedicationCard {
   home: CardStock[] | null;
 }
 
-export const cardText = {
-  title: 'Medication card',
-  source:
-    'From records the user entered in MedKit. Not a verified prescription list.',
-  unverified:
-    'Unverified: the strength was not checked against the medicine package.',
-  taken: 'Taken',
-  noDoses: 'No doses recorded in this period. The records may be incomplete.',
-  home: 'At home',
-  homeDetail: 'Medicines in the cabinet. This does not mean they were taken.',
-  noStock: 'No medicines recorded at home.',
-  sample: 'Sample data',
+/** Dates on the card follow the card's own language, not the device. */
+const cardLocales: Record<Language, string> = {
+  en: 'en-GB',
+  'zh-CN': 'zh-CN',
 };
 
-// The card is written in English, so its dates do not follow the device language.
-function cardDate(value: string | Date): string {
-  const date =
-    typeof value === 'string' && value.length === 10
-      ? new Date(`${value}T12:00:00`)
-      : new Date(value);
-  return date.toLocaleDateString('en-GB', {
+function cardDate(value: string | Date, { language }: Localizer): string {
+  return toDate(value).toLocaleDateString(cardLocales[language], {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
   });
 }
-function cardTime(value: string): string {
-  return new Date(value).toLocaleTimeString('en-GB', {
+function cardTime(value: string, { language }: Localizer): string {
+  return new Date(value).toLocaleTimeString(cardLocales[language], {
     hour: '2-digit',
     minute: '2-digit',
   });
 }
 
-function amountLabel(amount: number, unit: Unit): string {
-  if (unit === 'mL' || amount === 1) return `${amount} ${unit}`;
-  return `${amount} ${unit}s`;
+function amountLabel(amount: number, unit: Unit, i18n: Localizer): string {
+  return amount === 1
+    ? i18n.quantity(amount, unit)
+    : i18n.tr(`card.units_${unit}`, { amount });
 }
 
-function strengthLabels(medicine: MedicineSnapshot): string[] {
-  if (!medicine.ingredients.length) return ['Ingredients not recorded'];
+function strengthLabels(medicine: MedicineSnapshot, i18n: Localizer): string[] {
+  const { tr } = i18n;
+  if (!medicine.ingredients.length)
+    return [tr('common.ingredientsNotRecorded')];
   return medicine.ingredients.map((item) => {
-    const strength =
-      item.amount === null
-        ? 'strength not recorded'
-        : item.unit === '%'
-          ? `${item.amount}%`
-          : `${item.amount} ${item.unit} per ${item.per === 1 ? '' : `${item.per} `}${medicine.unit}`;
     const repeatsName =
       medicine.ingredients.length === 1 &&
       item.name.toLocaleLowerCase() === medicine.name.toLocaleLowerCase();
+    if (item.amount === null)
+      return repeatsName
+        ? tr('card.strengthNotRecorded')
+        : tr('card.ingredientWithoutStrength', { ingredient: item.name });
+    const measure = { amount: item.amount, strengthUnit: item.unit };
+    const unit = i18n.unit(medicine.unit);
+    const strength =
+      item.unit === '%'
+        ? `${item.amount}%`
+        : item.per === 1
+          ? tr('card.strengthPerUnit', { ...measure, unit })
+          : tr('card.strengthPerUnits', { ...measure, per: item.per, unit });
     return repeatsName
-      ? strength.charAt(0).toLocaleUpperCase() + strength.slice(1)
-      : `${item.name}, ${strength}`;
+      ? strength
+      : tr('card.ingredientStrength', { ingredient: item.name, strength });
   });
 }
 
-function describe(medicine: MedicineSnapshot, amount: string): CardMedicine {
+function describe(
+  medicine: MedicineSnapshot,
+  amount: string,
+  i18n: Localizer,
+): CardMedicine {
   return {
     name: medicine.name,
     genericName:
@@ -100,7 +101,7 @@ function describe(medicine: MedicineSnapshot, amount: string): CardMedicine {
       medicine.name.toLocaleLowerCase()
         ? ''
         : medicine.genericName,
-    strengths: strengthLabels(medicine),
+    strengths: strengthLabels(medicine, i18n),
     checked: medicine.labelChecked,
     amount,
   };
@@ -110,6 +111,7 @@ function takenSection(
   state: State,
   days: number,
   now: string,
+  i18n: Localizer,
 ): NonNullable<MedicationCard['taken']> {
   const first = new Date(now);
   first.setDate(first.getDate() - (days - 1));
@@ -123,18 +125,26 @@ function takenSection(
     byDate.set(date, [...(byDate.get(date) ?? []), dose]);
   }
   return {
-    period: `${cardDate(from)} to ${cardDate(now)}`,
+    period: i18n.tr('card.period', {
+      from: cardDate(from, i18n),
+      to: cardDate(now, i18n),
+    }),
     days: [...byDate].map(([date, doses]) => ({
-      date: cardDate(date),
+      date: cardDate(date, i18n),
       doses: doses.map((dose) => ({
-        ...describe(dose.medicine, amountLabel(dose.amount, dose.unit)),
-        time: cardTime(dose.at),
+        ...describe(
+          dose.medicine,
+          amountLabel(dose.amount, dose.unit, i18n),
+          i18n,
+        ),
+        time: cardTime(dose.at, i18n),
       })),
     })),
   };
 }
 
-function homeSection(state: State, now: string): CardStock[] {
+function homeSection(state: State, now: string, i18n: Localizer): CardStock[] {
+  const { tr } = i18n;
   return state.medicines
     .filter((medicine) => !medicine.archived)
     .flatMap((medicine) => {
@@ -143,7 +153,10 @@ function homeSection(state: State, now: string): CardStock[] {
       );
       if (!hasBatch)
         return [
-          { ...describe(medicine, 'Quantity not recorded'), warnings: [] },
+          {
+            ...describe(medicine, tr('card.quantityNotRecorded'), i18n),
+            warnings: [],
+          },
         ];
       const stock = medicineStock(state, medicine.id, localDate(now));
       if (stock.total === 0) return [];
@@ -151,35 +164,47 @@ function homeSection(state: State, now: string): CardStock[] {
       if (stock.expired)
         warnings.push(
           stock.expired === stock.total
-            ? 'Expired'
-            : `${amountLabel(stock.expired, medicine.unit)} expired`,
+            ? tr('common.expired')
+            : tr('card.someExpired', {
+                quantity: amountLabel(stock.expired, medicine.unit, i18n),
+              }),
         );
       if (stock.unknownExpiry)
         warnings.push(
           stock.unknownExpiry === stock.total
-            ? 'Expiry not recorded'
-            : `Expiry not recorded for ${amountLabel(stock.unknownExpiry, medicine.unit)}`,
+            ? tr('common.expiryNotRecorded')
+            : tr('card.someWithoutExpiry', {
+                quantity: amountLabel(stock.unknownExpiry, medicine.unit, i18n),
+              }),
         );
       return [
         {
-          ...describe(medicine, amountLabel(stock.total, medicine.unit)),
+          ...describe(
+            medicine,
+            amountLabel(stock.total, medicine.unit, i18n),
+            i18n,
+          ),
           warnings,
         },
       ];
     })
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name, cardLocales[i18n.language]));
 }
 
 export function medicationCard(
   state: State,
   options: CardOptions,
+  i18n: Localizer,
   now = new Date().toISOString(),
 ): MedicationCard {
   return {
     sample: state.dataset === 'demo',
-    madeOn: `${cardDate(now)}, ${cardTime(now)}`,
-    taken: options.taken ? takenSection(state, options.days, now) : null,
-    home: options.home ? homeSection(state, now) : null,
+    madeOn: i18n.tr('card.dateAndTime', {
+      date: cardDate(now, i18n),
+      time: cardTime(now, i18n),
+    }),
+    taken: options.taken ? takenSection(state, options.days, now, i18n) : null,
+    home: options.home ? homeSection(state, now, i18n) : null,
   };
 }
 
@@ -191,30 +216,41 @@ export function hasUnverified(card: MedicationCard): boolean {
 }
 
 /** The same content as the drawn card, for screen readers and native sharing. */
-export function medicationCardText(card: MedicationCard): string {
-  const line = (item: CardMedicine, extra: string[]) =>
-    [
-      item.name + (item.genericName ? ` (${item.genericName})` : ''),
-      item.strengths.join('; ') + (item.checked ? '' : ' (unverified)'),
+export function medicationCardText(
+  card: MedicationCard,
+  { tr }: Localizer,
+): string {
+  const line = (item: CardMedicine, extra: string[]) => {
+    const strengths = item.strengths.join(tr('card.strengthSeparator'));
+    return [
+      item.genericName
+        ? tr('card.nameWithGeneric', {
+            name: item.name,
+            genericName: item.genericName,
+          })
+        : item.name,
+      item.checked ? strengths : tr('card.unverifiedInline', { strengths }),
       item.amount,
       ...extra,
     ].join(' · ');
+  };
   const lines = [
-    cardText.title + (card.sample ? ` - ${cardText.sample.toUpperCase()}` : ''),
-    `Made ${card.madeOn}`,
-    cardText.source,
+    tr('card.title') +
+      (card.sample ? ` - ${tr('card.sample').toUpperCase()}` : ''),
+    tr('card.madeOn', { time: card.madeOn }),
+    tr('card.source'),
   ];
-  if (hasUnverified(card)) lines.push(cardText.unverified);
+  if (hasUnverified(card)) lines.push(tr('card.unverifiedDetail'));
   if (card.taken) {
-    lines.push('', cardText.taken.toUpperCase(), card.taken.period);
+    lines.push('', tr('card.taken').toUpperCase(), card.taken.period);
     for (const day of card.taken.days)
       lines.push(day.date, ...day.doses.map((dose) => line(dose, [dose.time])));
-    if (!card.taken.days.length) lines.push(cardText.noDoses);
+    if (!card.taken.days.length) lines.push(tr('card.noDoses'));
   }
   if (card.home) {
-    lines.push('', cardText.home.toUpperCase(), cardText.homeDetail);
+    lines.push('', tr('card.home').toUpperCase(), tr('card.homeDetail'));
     lines.push(...card.home.map((item) => line(item, item.warnings)));
-    if (!card.home.length) lines.push(cardText.noStock);
+    if (!card.home.length) lines.push(tr('card.noStock'));
   }
   return lines.join('\n');
 }

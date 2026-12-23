@@ -147,10 +147,7 @@ export class OAuth implements OAuthServerProvider {
       pendingSchema,
     );
     if (!pending || pending.expiresAt <= this.now())
-      throw new RequestError(
-        400,
-        'This connection request expired. Start again from your AI client.',
-      );
+      throw new RequestError(400, 'error.connectionExpired');
     return {
       ...pending,
       clientName:
@@ -175,10 +172,7 @@ export class OAuth implements OAuthServerProvider {
           (s) => s !== 'records:write' || allowWrite,
         );
         if (!scopes.length)
-          throw new RequestError(
-            400,
-            'Select an available permission or deny access.',
-          );
+          throw new RequestError(400, 'error.selectPermission');
         await this.db.put(
           'oauth-codes',
           hash(code),
@@ -363,7 +357,7 @@ export class OAuth implements OAuthServerProvider {
   async revoke(id: string, subject?: string) {
     const grant = await this.db.get('oauth-grants', id, grantSchema);
     if (!grant || (subject && grant.subject !== subject))
-      throw new RequestError(404, 'This connection is unavailable.');
+      throw new RequestError(404, 'error.connectionUnavailable');
     await this.db.put('oauth-grants', id, { ...grant, revoked: true });
   }
   async revokeAll(subject: string) {

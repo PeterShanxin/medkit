@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { message, UserError, type ErrorKey } from '../i18n';
 import {
   batchFields,
   consultationFields,
@@ -124,9 +125,9 @@ export interface Mutation {
   commands: Command[];
 }
 
-export class DomainError extends Error {
-  constructor(message: string) {
-    super(message);
+export class DomainError extends UserError {
+  constructor(key: ErrorKey) {
+    super(message(key));
     this.name = 'DomainError';
   }
 }

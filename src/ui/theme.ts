@@ -1,4 +1,9 @@
-import { useColorScheme, useWindowDimensions } from 'react-native';
+import {
+  Platform,
+  useColorScheme,
+  useWindowDimensions,
+  type TextStyle,
+} from 'react-native';
 import { useRecords } from './store';
 
 const light = {
@@ -50,9 +55,45 @@ export function useTheme() {
   };
 }
 
+// i18n-exempt: font names
 export const fonts = {
   regular: 'DM Sans',
   medium: 'DM Sans Medium',
   bold: 'DM Sans Bold',
   display: 'Fraunces',
 };
+
+// i18n-exempt: font names
+const chineseFonts =
+  '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif';
+const weights = {
+  regular: '400',
+  medium: '500',
+  bold: '700',
+  display: '500',
+} as const;
+
+/**
+ * The app's fonts have no Chinese glyphs. Native systems pick one themselves; the Web
+ * needs a list, and a weight so that the Chinese font is bold too. The document sets
+ * font-synthesis to none, so the bundled fonts are not thickened a second time.
+ */
+export function fontStyle(weight: keyof typeof fonts): TextStyle {
+  return Platform.OS === 'web'
+    ? {
+        fontFamily: `"${fonts[weight]}", ${chineseFonts}`,
+        fontWeight: weights[weight],
+      }
+    : { fontFamily: fonts[weight] };
+}
+
+/** A canvas has no font-synthesis, so a line with Chinese uses the Chinese font alone. */
+export function canvasFont(
+  size: number,
+  weight: keyof typeof fonts,
+  text: string,
+): string {
+  return /\p{Script=Han}/u.test(text)
+    ? `${weights[weight]} ${size}px ${chineseFonts}`
+    : `${size}px "${fonts[weight]}", sans-serif`;
+}

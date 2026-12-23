@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'expo-router';
 import { Platform, View } from 'react-native';
 import { Plus, Trash2 } from 'lucide-react-native';
+import { userError } from '../../i18n';
 import {
   type Batch,
   type Medicine,
@@ -18,9 +19,11 @@ import {
   Toggle,
   TwoColumns,
 } from '../components';
+import { editList, parseNumberInput, plainInput } from '../format';
+import { useI18n } from '../language';
 import { useRecords, uuid } from '../store';
 
-export const unitOptions = [
+const units: Unit[] = [
   'tablet',
   'capsule',
   'mL',
@@ -28,7 +31,9 @@ export const unitOptions = [
   'puff',
   'drop',
   'application',
-].map((value) => ({ value, label: value }));
+];
+
+const strengthUnits = ['mg', 'mcg', 'g', 'IU', '%'] as const;
 
 export function MedicineForm({
   medicine,
@@ -37,10 +42,11 @@ export function MedicineForm({
   medicine?: Medicine;
   onClose(): void;
 }) {
+  const { tr, list, unit: unitName } = useI18n();
   const { run } = useRecords();
   const [name, setName] = useState(medicine?.name ?? '');
   const [genericName, setGeneric] = useState(medicine?.genericName ?? '');
-  const [form, setForm] = useState(medicine?.form ?? 'Tablet');
+  const [form, setForm] = useState(medicine?.form ?? tr('forms.formDefault'));
   const [unit, setUnit] = useState<Unit>(medicine?.unit ?? 'tablet');
   const [ingredients, setIngredients] = useState(
     medicine?.ingredients.map((item) => ({
@@ -54,7 +60,8 @@ export function MedicineForm({
   const [expiry, setExpiry] = useState('');
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState(medicine?.notes ?? '');
-  const [aliases, setAliases] = useState(medicine?.aliases.join(', ') ?? '');
+  const [savedAliases] = useState(() => list(medicine?.aliases ?? []));
+  const [aliases, setAliases] = useState(savedAliases);
   const [classification, setClassification] = useState(
     medicine?.classification ?? 'unknown',
   );
@@ -65,9 +72,11 @@ export function MedicineForm({
 
   return (
     <FormDialog
-      title={medicine ? 'Edit medicine' : 'Add medicine'}
+      title={medicine ? tr('forms.editMedicine') : tr('common.addMedicine')}
       onClose={onClose}
-      submitLabel={medicine ? 'Save medicine' : 'Add to cabinet'}
+      submitLabel={
+        medicine ? tr('forms.saveMedicine') : tr('forms.addToCabinet')
+      }
       onSubmit={async (edit) => {
         const id = medicine?.id ?? uuid();
         const commands: Command[] = [
@@ -81,18 +90,16 @@ export function MedicineForm({
               unit,
               notes,
               labelChecked: checked,
-              aliases: aliases
-                .split(',')
-                .map((item) => item.trim())
-                .filter(Boolean),
+              aliases: editList(aliases, savedAliases, medicine?.aliases ?? []),
               classification,
               classificationSource,
               ingredients: ingredients
                 .filter((item) => item.name.trim() || item.amount)
                 .map((item) => ({
                   ...item,
-                  amount: item.amount === '' ? null : Number(item.amount),
-                  per: Number(item.per),
+                  amount:
+                    item.amount === '' ? null : parseNumberInput(item.amount),
+                  per: parseNumberInput(item.per),
                 })),
             },
           },
@@ -103,72 +110,67 @@ export function MedicineForm({
             id: uuid(),
             data: {
               medicineId: id,
-              quantity: Number(quantity),
-              expiresOn: expiry || null,
+              quantity: parseNumberInput(quantity),
+              expiresOn: plainInput(expiry) || null,
               acquiredOn: null,
               location,
               lowStockAt: 5,
             },
           });
         if (!medicine && !quantity.trim())
-          throw new Error(
-            'Enter the quantity, including zero if the pack is empty.',
-          );
+          throw userError('error.enterPackQuantity');
         await run(commands, edit);
       }}
     >
       {!medicine && Platform.OS === 'web' && (
         <View style={{ gap: 6 }}>
           <Copy muted size={13}>
-            Prefer not to type? Send a photo of the package to ChatGPT or Claude
-            connected to MedKit. The assistant reads it, shows you a summary,
-            and saves it to your connected cabinet once you confirm in the chat.
-            You can undo it in Connections.
+            {tr('forms.assistantIntro')}
           </Copy>
           <Link href="/integrations" onPress={onClose}>
-            <Copy size={13}>Set up an AI assistant →</Copy>
+            <Copy size={13}>{tr('forms.assistantLink')}</Copy>
           </Link>
         </View>
       )}
       <Field
-        label="Medicine name"
+        label={tr('forms.medicineName')}
         value={name}
         onChange={setName}
-        placeholder="Name on the package"
+        placeholder={tr('forms.medicineNamePlaceholder')}
       />
       <Field
-        label="Generic or Chinese name (optional)"
+        label={tr('forms.genericName')}
         value={genericName}
         onChange={setGeneric}
-        placeholder="通用名 / 中文名"
+        placeholder={tr('forms.genericNamePlaceholder')}
       />
       <TwoColumns>
         <View style={{ flex: 1 }}>
           <Field
-            label="Form"
+            label={tr('forms.form')}
             value={form}
             onChange={setForm}
-            placeholder="Tablet, liquid, cream…"
+            placeholder={tr('forms.formPlaceholder')}
           />
         </View>
         <View style={{ flex: 1 }}>
           <Choice
-            label="Stock and dose unit"
+            label={tr('forms.stockUnit')}
             value={unit}
             onChange={(value) => {
               setChecked(false);
               setUnit(value as Unit);
             }}
-            options={unitOptions}
+            options={units.map((value) => ({ value, label: unitName(value) }))}
           />
         </View>
       </TwoColumns>
       <View style={{ gap: 14 }}>
-        <Copy weight="medium">Active ingredients</Copy>
+        <Copy weight="medium">{tr('forms.activeIngredients')}</Copy>
         {ingredients.map((ingredient, index) => (
           <View key={index} style={{ gap: 10 }}>
             <Field
-              label={`Ingredient ${index + 1}`}
+              label={tr('forms.ingredientNumber', { number: index + 1 })}
               value={ingredient.name}
               onChange={(value) => {
                 setChecked(false);
@@ -178,12 +180,12 @@ export function MedicineForm({
                   ),
                 );
               }}
-              placeholder="Copy from the label"
+              placeholder={tr('forms.ingredientPlaceholder')}
             />
             <TwoColumns>
               <View style={{ flex: 1 }}>
                 <Field
-                  label={`Strength ${index + 1}`}
+                  label={tr('forms.strengthNumber', { number: index + 1 })}
                   value={ingredient.amount}
                   keyboard="decimal-pad"
                   onChange={(value) => {
@@ -194,12 +196,12 @@ export function MedicineForm({
                       ),
                     );
                   }}
-                  placeholder="Unknown"
+                  placeholder={tr('forms.strengthUnknown')}
                 />
               </View>
               <View style={{ flex: 1 }}>
                 <Choice
-                  label={`Strength unit ${index + 1}`}
+                  label={tr('forms.strengthUnitNumber', { number: index + 1 })}
                   value={ingredient.unit}
                   onChange={(value) => {
                     setChecked(false);
@@ -211,15 +213,15 @@ export function MedicineForm({
                       ),
                     );
                   }}
-                  options={['mg', 'mcg', 'g', 'IU', '%'].map((value) => ({
+                  options={strengthUnits.map((value) => ({
                     value,
-                    label: value,
+                    label: tr(`forms.strengthUnit_${value}`),
                   }))}
                 />
               </View>
               <View style={{ flex: 1 }}>
                 <Field
-                  label={`Per ${unit}`}
+                  label={tr('forms.perUnit', { unit: unitName(unit) })}
                   value={ingredient.per}
                   keyboard="decimal-pad"
                   onChange={(value) => {
@@ -235,7 +237,7 @@ export function MedicineForm({
             </TwoColumns>
             {ingredients.length > 1 && (
               <Button
-                label={`Remove ingredient ${index + 1}`}
+                label={tr('forms.removeIngredient', { number: index + 1 })}
                 icon={Trash2}
                 kind="quiet"
                 onPress={() => {
@@ -247,7 +249,7 @@ export function MedicineForm({
           </View>
         ))}
         <Button
-          label="Add ingredient"
+          label={tr('forms.addIngredient')}
           icon={Plus}
           kind="quiet"
           onPress={() =>
@@ -258,10 +260,10 @@ export function MedicineForm({
           }
         />
         <Toggle
-          label="I checked the ingredients and strength against the package"
+          label={tr('forms.labelChecked')}
           value={checked}
           onChange={setChecked}
-          hint="This records your label check, not a clinical verification."
+          hint={tr('forms.labelCheckedHint')}
         />
       </View>
       {!medicine && (
@@ -269,7 +271,7 @@ export function MedicineForm({
           <TwoColumns>
             <View style={{ flex: 1 }}>
               <Field
-                label={`Quantity (${unit})`}
+                label={tr('forms.quantityIn', { unit: unitName(unit) })}
                 value={quantity}
                 onChange={setQuantity}
                 keyboard="decimal-pad"
@@ -277,54 +279,62 @@ export function MedicineForm({
             </View>
             <View style={{ flex: 1 }}>
               <Field
-                label="Expiry date (optional)"
+                label={tr('forms.expiryDateOptional')}
                 value={expiry}
                 onChange={setExpiry}
-                placeholder="YYYY-MM-DD"
+                placeholder={tr('common.dateFormat')}
               />
             </View>
           </TwoColumns>
           <Field
-            label="Storage location (optional)"
+            label={tr('forms.locationOptional')}
             value={location}
             onChange={setLocation}
-            placeholder="Bedroom drawer"
+            placeholder={tr('forms.locationPlaceholder')}
           />
         </>
       )}
       <Button
-        label={advanced ? 'Fewer details' : 'More details'}
+        label={advanced ? tr('forms.fewerDetails') : tr('forms.moreDetails')}
         kind="quiet"
         onPress={() => setAdvanced(!advanced)}
       />
       {advanced && (
         <>
           <Field
-            label="Other names (comma-separated)"
+            label={tr('forms.otherNames')}
             value={aliases}
             onChange={setAliases}
           />
           <Choice
-            label="Classification"
+            label={tr('forms.classification')}
             value={classification}
             onChange={(value) =>
               setClassification(value as typeof classification)
             }
             options={[
-              { value: 'unknown', label: 'Not verified' },
-              { value: 'otc', label: 'OTC' },
-              { value: 'prescription', label: 'Prescription' },
+              { value: 'unknown', label: tr('forms.classificationUnknown') },
+              { value: 'otc', label: tr('forms.classificationOtc') },
+              {
+                value: 'prescription',
+                label: tr('forms.classificationPrescription'),
+              },
             ]}
           />
           {classification !== 'unknown' && (
             <Field
-              label="Classification source"
+              label={tr('forms.classificationSource')}
               value={classificationSource}
               onChange={setClassificationSource}
-              placeholder="Verified source or pharmacist confirmation"
+              placeholder={tr('forms.classificationSourcePlaceholder')}
             />
           )}
-          <Field label="Notes" value={notes} onChange={setNotes} multiline />
+          <Field
+            label={tr('forms.notes')}
+            value={notes}
+            onChange={setNotes}
+            multiline
+          />
         </>
       )}
     </FormDialog>
@@ -340,6 +350,7 @@ export function BatchForm({
   batch?: Batch;
   onClose(): void;
 }) {
+  const { tr, unit: unitName } = useI18n();
   const { run } = useRecords();
   const [quantity, setQuantity] = useState('');
   const [expiry, setExpiry] = useState(batch?.expiresOn ?? '');
@@ -350,20 +361,17 @@ export function BatchForm({
   const [low, setLow] = useState(batch?.lowStockAt.toString() ?? '5');
   return (
     <FormDialog
-      title={batch ? 'Edit batch details' : 'Add a batch'}
+      title={batch ? tr('forms.editBatchTitle') : tr('forms.addBatchTitle')}
       onClose={onClose}
-      submitLabel={batch ? 'Save batch' : 'Add batch'}
+      submitLabel={batch ? tr('forms.saveBatch') : tr('forms.addBatch')}
       onSubmit={async (edit) => {
-        if (!batch && !quantity.trim()) throw new Error('Enter a quantity.');
-        if (!low.trim())
-          throw new Error(
-            'Enter a low-stock threshold, including zero if needed.',
-          );
+        if (!batch && !quantity.trim()) throw userError('error.enterQuantity');
+        if (!low.trim()) throw userError('error.enterThreshold');
         const data = {
-          expiresOn: expiry || null,
-          acquiredOn: acquired || null,
+          expiresOn: plainInput(expiry) || null,
+          acquiredOn: plainInput(acquired) || null,
           location,
-          lowStockAt: Number(low),
+          lowStockAt: parseNumberInput(low),
         };
         await run(
           [
@@ -375,7 +383,7 @@ export function BatchForm({
                   data: {
                     ...data,
                     medicineId: medicine.id,
-                    quantity: Number(quantity),
+                    quantity: parseNumberInput(quantity),
                   },
                 },
           ],
@@ -388,27 +396,31 @@ export function BatchForm({
       </Copy>
       {!batch && (
         <Field
-          label={`Quantity (${medicine.unit})`}
+          label={tr('forms.quantityIn', { unit: unitName(medicine.unit) })}
           value={quantity}
           onChange={setQuantity}
           keyboard="decimal-pad"
         />
       )}
       <Field
-        label="Expiry date (optional)"
+        label={tr('forms.expiryDateOptional')}
         value={expiry}
         onChange={setExpiry}
-        placeholder="YYYY-MM-DD"
+        placeholder={tr('common.dateFormat')}
       />
       <Field
-        label="Acquisition date (optional)"
+        label={tr('forms.acquiredOnOptional')}
         value={acquired}
         onChange={setAcquired}
-        placeholder="YYYY-MM-DD"
+        placeholder={tr('common.dateFormat')}
       />
-      <Field label="Storage location" value={location} onChange={setLocation} />
       <Field
-        label={`Low-stock threshold (${medicine.unit})`}
+        label={tr('forms.location')}
+        value={location}
+        onChange={setLocation}
+      />
+      <Field
+        label={tr('forms.lowStockIn', { unit: unitName(medicine.unit) })}
         value={low}
         onChange={setLow}
         keyboard="decimal-pad"

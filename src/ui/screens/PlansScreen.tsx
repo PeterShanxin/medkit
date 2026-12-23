@@ -6,6 +6,7 @@ import { type Regimen, localDate } from '../../domain/model';
 import { Button, Copy, Empty, FormDialog, Panel } from '../components';
 import { DoseForm } from '../forms/DoseForm';
 import { PlanForm } from '../forms/PlanForm';
+import { useI18n } from '../language';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
 import { useTheme } from '../theme';
@@ -13,6 +14,7 @@ import { useTheme } from '../theme';
 export function PlansScreen() {
   const { state, run } = useRecords();
   const t = useTheme();
+  const { tr, list, quantity } = useI18n();
   const [adding, setAdding] = useState(false);
   const [dose, setDose] = useState<Regimen | null>(null);
   const [change, setChange] = useState<{
@@ -24,11 +26,11 @@ export function PlansScreen() {
   return (
     <>
       <PageHeading
-        title="Medication plans"
-        description="Your instructions, kept separate from doses taken."
+        title={tr('plans.title')}
+        description={tr('plans.description')}
       >
         <Button
-          label="Add plan"
+          label={tr('plans.add')}
           icon={Plus}
           onPress={() =>
             hasMedicine ? setAdding(true) : router.push('/cabinet')
@@ -51,31 +53,30 @@ export function PlansScreen() {
                     {plan.medicine.name}
                   </Copy>
                   <Copy muted size={13} style={{ marginTop: 6 }}>
-                    {plan.amount} {plan.unit} ·{' '}
+                    {quantity(plan.amount, plan.unit)} ·{' '}
                     {plan.kind === 'as-needed'
-                      ? 'As needed'
-                      : plan.times.join(', ')}
+                      ? tr('common.asNeeded')
+                      : list(plan.times)}
                   </Copy>
                 </View>
                 <Copy size={12} weight="medium" style={{ color: t.accent }}>
                   {plan.status === 'active' &&
                   plan.endOn &&
                   plan.endOn < localDate()
-                    ? 'End date passed'
+                    ? tr('plans.endPassed')
                     : plan.status === 'active' && plan.startOn > localDate()
-                      ? 'Starts later'
-                      : plan.status}
+                      ? tr('plans.startsLater')
+                      : tr(`plans.status_${plan.status}`)}
                 </Copy>
               </View>
               <Copy size={14} style={{ marginTop: 20 }}>
                 {plan.instructions}
               </Copy>
               <Copy size={12} muted style={{ marginTop: 10 }}>
-                {plan.startOn}
-                {plan.endOn ? ` to ${plan.endOn}` : ' · no end date'} ·{' '}
-                {plan.source === 'clinician'
-                  ? 'Clinician provided'
-                  : 'User entered'}
+                {plan.endOn
+                  ? tr('plans.dates', { start: plan.startOn, end: plan.endOn })
+                  : `${plan.startOn} · ${tr('plans.noEndDate')}`}{' '}
+                · {tr(`plans.source_${plan.source}`)}
               </Copy>
               {['active', 'paused'].includes(plan.status) && (
                 <View
@@ -87,13 +88,17 @@ export function PlansScreen() {
                   }}
                 >
                   <Button
-                    label="Record dose"
+                    label={tr('plans.recordDose')}
                     kind="secondary"
                     small
                     onPress={() => setDose(plan)}
                   />
                   <Button
-                    label={plan.status === 'active' ? 'Pause' : 'Resume'}
+                    label={
+                      plan.status === 'active'
+                        ? tr('plans.pause')
+                        : tr('plans.resume')
+                    }
                     kind="quiet"
                     small
                     onPress={() =>
@@ -104,13 +109,13 @@ export function PlansScreen() {
                     }
                   />
                   <Button
-                    label="Complete"
+                    label={tr('plans.complete')}
                     kind="quiet"
                     small
                     onPress={() => setChange({ plan, status: 'completed' })}
                   />
                   <Button
-                    label="Discontinue"
+                    label={tr('plans.discontinue')}
                     kind="quiet"
                     small
                     onPress={() => setChange({ plan, status: 'discontinued' })}
@@ -122,15 +127,15 @@ export function PlansScreen() {
         </View>
       ) : (
         <Empty
-          title="Keep instructions close"
+          title={tr('plans.empty')}
           detail={
-            hasMedicine
-              ? 'Record a clinician-provided or personal plan. MedKit will never turn a schedule into a dose taken.'
-              : 'Add a medicine to your cabinet, then record its instructions here.'
+            hasMedicine ? tr('plans.emptyDetail') : tr('plans.needsMedicine')
           }
           action={
             <Button
-              label={hasMedicine ? 'Create your first plan' : 'Open cabinet'}
+              label={
+                hasMedicine ? tr('plans.createFirst') : tr('plans.openCabinet')
+              }
               icon={Plus}
               onPress={() =>
                 hasMedicine ? setAdding(true) : router.push('/cabinet')
@@ -143,9 +148,9 @@ export function PlansScreen() {
       {dose && <DoseForm plan={dose} onClose={() => setDose(null)} />}
       {change && (
         <FormDialog
-          title="Update plan status"
+          title={tr('plans.updateStatus')}
           onClose={() => setChange(null)}
-          submitLabel="Confirm status"
+          submitLabel={tr('plans.confirmStatus')}
           onSubmit={(edit) =>
             run(
               [
@@ -160,12 +165,11 @@ export function PlansScreen() {
           }
         >
           <Copy>
-            Mark {change.plan.medicine.name} as {change.status}.
+            {tr(`plans.mark_${change.status}`, {
+              medicine: change.plan.medicine.name,
+            })}
           </Copy>
-          <Copy muted>
-            This records a decision already made. It is not advice to start,
-            stop, or change medication. Follow your clinician’s instructions.
-          </Copy>
+          <Copy muted>{tr('plans.statusLimit')}</Copy>
         </FormDialog>
       )}
     </>

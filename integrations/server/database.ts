@@ -4,16 +4,17 @@ import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { connectedRecordsSchema } from '../../src/application/connected/contracts';
 import { validateState } from '../../src/domain/invariants';
 import { emptyState, type State } from '../../src/domain/model';
+import { message, UserError, type ErrorKey } from '../../src/i18n';
 
 export const hash = (value: string) =>
   createHash('sha256').update(value).digest('hex');
 export const secret = () => randomBytes(32).toString('base64url');
-export class RequestError extends Error {
+export class RequestError extends UserError {
   constructor(
     public status: number,
-    message: string,
+    key: ErrorKey,
   ) {
-    super(message);
+    super(message(key));
   }
 }
 export interface Statement {
@@ -101,10 +102,7 @@ export class Database {
     const encoded = JSON.stringify(value);
     // Leave headroom under D1's row limit; reject before changing any record.
     if (new TextEncoder().encode(encoded).length > 1_000_000)
-      throw new RequestError(
-        413,
-        'These connected records exceed the current storage limit. Export your records before adding more.',
-      );
+      throw new RequestError(413, 'error.recordsTooLarge');
     await this.atomic(async () => {
       await this.row(namespace, key);
       this.context.getStore()!.writes.set(rowKey(namespace, key), {
@@ -201,10 +199,7 @@ export class Database {
           throw error;
       }
     }
-    throw new RequestError(
-      409,
-      'Records changed during this request. Refresh and try again.',
-    );
+    throw new RequestError(409, 'error.recordsChangedDuring');
   }
   private async commit(tx: Transaction) {
     if (!tx.reads.size && !tx.ranges.size && !tx.writes.size) return;
@@ -270,7 +265,7 @@ export class Database {
   }
   async records(subject: string) {
     const value = await this.get('records', subject, connectedRecordsSchema);
-    if (!value) throw new RequestError(404, 'These records are unavailable.');
+    if (!value) throw new RequestError(404, 'error.recordsUnavailable');
     validateState(value.state);
     if (value.state.profile.id !== subject)
       throw new Error('Record ownership mismatch.');

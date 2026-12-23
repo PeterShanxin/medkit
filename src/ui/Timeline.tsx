@@ -10,7 +10,7 @@ import {
 import { type TimelineEntry } from '../application/queries';
 import { type Dose } from '../domain/model';
 import { Button, Copy } from './components';
-import { shortDate, timeLabel } from './format';
+import { useI18n } from './language';
 import { useTheme } from './theme';
 
 const icons = {
@@ -33,14 +33,14 @@ export function Timeline({
   onCorrect?(dose: Dose): void;
 }) {
   const t = useTheme();
+  const { language, tr, date, time } = useI18n();
   return (
     <View>
       {entries.map((entry, index) => {
         const Icon = icons[entry.kind];
         const dose = doses.find((item) => item.id === entry.doseId);
         const differentDay =
-          index === 0 ||
-          shortDate(entries[index - 1]!.at) !== shortDate(entry.at);
+          index === 0 || date(entries[index - 1]!.at) !== date(entry.at);
         return (
           <View key={entry.id}>
             {differentDay && (
@@ -51,10 +51,10 @@ export function Timeline({
                 style={{
                   marginTop: index ? 22 : 0,
                   marginBottom: 17,
-                  letterSpacing: 0.6,
+                  letterSpacing: language === 'en' ? 0.6 : 0,
                 }}
               >
-                {shortDate(entry.at).toUpperCase()}
+                {date(entry.at).toUpperCase()}
               </Copy>
             )}
             <View style={{ flexDirection: 'row', gap: 16, paddingBottom: 20 }}>
@@ -95,7 +95,7 @@ export function Timeline({
                     {entry.title}
                   </Copy>
                   <Copy size={11} muted>
-                    {timeLabel(entry.at)}
+                    {time(entry.at)}
                   </Copy>
                 </View>
                 <Copy muted size={13}>
@@ -104,7 +104,7 @@ export function Timeline({
                 {dose && !dose.voidedAt && onCorrect && (
                   <Button
                     small
-                    label="Correct record"
+                    label={tr('history.correctRecord')}
                     kind="quiet"
                     onPress={() => onCorrect(dose)}
                   />

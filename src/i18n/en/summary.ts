@@ -1,0 +1,20 @@
+export const summary = {
+  title: 'MedKit consultation summary',
+  sampleTitle: 'MedKit consultation summary - SYNTHETIC DEMO',
+  prepared: 'Prepared: {time}',
+  allergies: 'Allergies: {allergies}',
+  context: 'Health context: {context}',
+  plans: 'ACTIVE PLANS (instructions, not proof of consumption)',
+  source_user: 'user',
+  source_clinician: 'clinician',
+  doses: 'DOSE RECORDS - LAST 7 DAYS',
+  voided: 'VOIDED',
+  none: 'None recorded.',
+  episodes: 'HEALTH EPISODES',
+  recovered: 'recovered {date}',
+  active: 'active',
+  consultation: 'Consultation: {notes}',
+  limits:
+    'User-maintained records. Missing information does not mean no risk. Review with your clinician.',
+  question: 'QUESTION FOR YOUR PHARMACIST',
+} as const;

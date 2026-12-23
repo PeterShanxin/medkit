@@ -123,6 +123,20 @@ test('connected medicine record, human review, reload, offline cache and revocat
     await expect(
       page.getByText('10 → 9 tablet', { exact: true }),
     ).toBeVisible();
+    // A review that was opened in Chinese follows a change back to English.
+    const setLanguage = (language: string) =>
+      page.evaluate((value) => {
+        localStorage.setItem('medkit-language', value);
+        window.dispatchEvent(new Event('languagechange'));
+      }, language);
+    await setLanguage('zh-CN');
+    await page.getByRole('button', { name: '取消', exact: true }).click();
+    await page.getByRole('button', { name: '查看更改', exact: true }).click();
+    await expect(page.getByText('10 → 9 片', { exact: true })).toBeVisible();
+    await setLanguage('en');
+    await expect(
+      page.getByText('10 → 9 tablet', { exact: true }),
+    ).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath('connected-review.png'),
       fullPage: true,

@@ -1,3 +1,4 @@
+import { type Localizer } from '../i18n';
 import { localDate, type MedicineSnapshot, type State } from '../domain/model';
 import { inventoryAlerts, medicineStock } from './queries';
 
@@ -16,37 +17,48 @@ export function ingredientKey(name: string): string {
     .trim()
     .toLocaleLowerCase()
     .replace(/\s+/g, ' ');
+  // i18n-exempt: ingredient names to match
   return ['acetaminophen', '对乙酰氨基酚', '扑热息痛'].includes(key)
     ? 'paracetamol'
     : key;
 }
 
-export function duplicateIngredients(medicines: MedicineSnapshot[]): Finding[] {
-  const groups = new Map<
-    string,
-    { name: string; ids: Set<string>; names: Set<string> }
-  >();
+interface SharedIngredient {
+  name: string;
+  ids: Set<string>;
+  medicines: Set<string>;
+}
+
+function sharedIngredients(medicines: MedicineSnapshot[]): SharedIngredient[] {
+  const groups = new Map<string, SharedIngredient>();
   for (const medicine of medicines)
     for (const ingredient of medicine.ingredients) {
       const key = ingredientKey(ingredient.name);
       const group = groups.get(key) ?? {
         name: ingredient.name,
         ids: new Set<string>(),
-        names: new Set<string>(),
+        medicines: new Set<string>(),
       };
       group.ids.add(medicine.id);
-      group.names.add(medicine.name);
+      group.medicines.add(medicine.name);
       groups.set(key, group);
     }
-  return [...groups.values()]
-    .filter((group) => group.ids.size > 1)
-    .map((group) => ({
-      code: 'duplicate-ingredient',
-      level: 'attention',
-      title: `Shared ingredient: ${group.name}`,
-      detail: `${[...group.names].join(' and ')} list the same ingredient. Ownership does not mean these were taken together. Check with a pharmacist before combining medicines.`,
-      medicineIds: [...group.ids],
-    }));
+  return [...groups.values()].filter((group) => group.ids.size > 1);
+}
+
+export function duplicateIngredients(
+  medicines: MedicineSnapshot[],
+  { tr }: Localizer,
+): Finding[] {
+  return sharedIngredients(medicines).map((group) => ({
+    code: 'duplicate-ingredient',
+    level: 'attention',
+    title: tr('advisor.sharedIngredient', { ingredient: group.name }),
+    detail: tr('advisor.sharedIngredientDetail', {
+      medicines: [...group.medicines].join(tr('advisor.and')),
+    }),
+    medicineIds: [...group.ids],
+  }));
 }
 
 export interface Assessment {
@@ -59,23 +71,28 @@ export interface Assessment {
 
 export function assessRecords(
   state: State,
+  i18n: Localizer,
   now = new Date().toISOString(),
   urgentSymptoms = false,
 ): Assessment {
+  const { tr } = i18n;
   const medicines = state.medicines.filter((medicine) => !medicine.archived);
   const available = medicines.filter(
     (medicine) => medicineStock(state, medicine.id, localDate(now)).total > 0,
   );
-  const findings: Finding[] = duplicateIngredients(available);
-  for (const alert of inventoryAlerts(state, localDate(now))) {
+  const findings: Finding[] = duplicateIngredients(available, i18n);
+  for (const alert of inventoryAlerts(state, i18n, localDate(now))) {
     findings.push({
       code: alert.kind,
       level: alert.kind === 'expired' ? 'attention' : 'unknown',
-      title: `${alert.medicineName}: ${alert.detail}`,
+      title: tr('advisor.stockFinding', {
+        medicine: alert.medicineName,
+        detail: alert.detail,
+      }),
       detail:
         alert.kind === 'expired'
-          ? 'Keep expired stock separate. Ask a pharmacist about disposal or replacement.'
-          : 'Check the package and update this batch.',
+          ? tr('advisor.expiredDetail')
+          : tr('advisor.batchDetail'),
       medicineIds: [alert.medicineId],
     });
   }
@@ -88,9 +105,8 @@ export function assessRecords(
       findings.push({
         code: 'unverified-label',
         level: 'unknown',
-        title: `Check ${medicine.name}`,
-        detail:
-          'The ingredients or strength have not been checked against the package. No dose or suitability assessment is available.',
+        title: tr('advisor.checkMedicine', { medicine: medicine.name }),
+        detail: tr('advisor.checkMedicineDetail'),
         medicineIds: [medicine.id],
       });
   }
@@ -98,27 +114,24 @@ export function assessRecords(
     findings.push({
       code: 'unknown-allergies',
       level: 'unknown',
-      title: 'Allergy history is missing',
-      detail:
-        'Add your known allergies, or explicitly record that none are known.',
+      title: tr('advisor.allergiesMissing'),
+      detail: tr('advisor.allergiesMissingDetail'),
       medicineIds: [],
     });
   if (state.profile.allergyStatus === 'recorded')
     findings.push({
       code: 'allergies-not-screened',
       level: 'attention',
-      title: 'Allergies need professional review',
-      detail:
-        'Your recorded allergies are included in the consultation summary. This app cannot rule out an allergic reaction.',
+      title: tr('advisor.allergiesReview'),
+      detail: tr('advisor.allergiesReviewDetail'),
       medicineIds: [],
     });
   if (state.profile.riskStatus === 'unknown')
     findings.push({
       code: 'unknown-context',
       level: 'unknown',
-      title: 'Personal safety context is missing',
-      detail:
-        'Relevant conditions, pregnancy or breastfeeding, age concerns, and other medicines may change what is suitable.',
+      title: tr('advisor.contextMissing'),
+      detail: tr('advisor.contextMissingDetail'),
       medicineIds: [],
     });
   for (const plan of state.regimens.filter(
@@ -135,9 +148,8 @@ export function assessRecords(
       findings.push({
         code: 'changed-plan-formulation',
         level: 'attention',
-        title: `Review the plan for ${medicine.name}`,
-        detail:
-          'The recorded ingredients or strength changed after this plan was created. Its instructions may refer to a different formulation.',
+        title: tr('advisor.reviewPlan', { medicine: medicine.name }),
+        detail: tr('advisor.reviewPlanDetail'),
         medicineIds: [medicine.id],
       });
   }
@@ -148,25 +160,24 @@ export function assessRecords(
       Date.parse(dose.at) <= Date.parse(now) &&
       Date.parse(dose.at) >= Date.parse(now) - 24 * 60 * 60 * 1000,
   );
-  const overlaps = duplicateIngredients(recent.map((dose) => dose.medicine));
-  for (const overlap of overlaps)
+  for (const group of sharedIngredients(recent.map((dose) => dose.medicine)))
     findings.push({
-      ...overlap,
       code: 'recent-overlap',
-      title: `Recorded within 24 hours: ${overlap.title.replace('Shared ingredient: ', '')}`,
-      detail:
-        'Different medicines with this ingredient have recorded doses in the last 24 hours. This is a record review window, not a safe dosing interval or overdose assessment. Review the amounts and times with a pharmacist.',
+      level: 'attention',
+      title: tr('advisor.recentOverlap', { ingredient: group.name }),
+      detail: tr('advisor.recentOverlapDetail'),
+      medicineIds: [...group.ids],
     });
   return {
     outcome: urgentSymptoms ? 'seek-help' : 'abstain',
     headline: urgentSymptoms
-      ? 'Seek urgent medical help now.'
-      : 'Your records are ready to review.',
+      ? tr('advisor.urgentHeadline')
+      : tr('advisor.headline'),
     findings,
     limitations: [
-      'MedKit cannot determine which medicine is suitable for your symptoms.',
-      'Interaction, contraindication, and dosage screening are not available.',
-      'No findings does not mean a medicine is safe. Records and ingredient matching may be incomplete.',
+      tr('advisor.limitSuitable'),
+      tr('advisor.limitScreening'),
+      tr('advisor.limitFindings'),
     ],
     checkedAt: now,
   };

@@ -7,6 +7,7 @@ Read [coding standards](CODING_STANDARDS.md), [writing guidance](WRITING_GUIDE.m
 - `app/`: Expo Router routes, with shared responsive navigation.
 - `src/domain/`: validated records and pure state transitions.
 - `src/application/`: persistence orchestration, queries, and advisor services.
+- `src/i18n/`: all text that people read, one catalog for each language. Follow the [glossary](GLOSSARY.md).
 - `src/storage/`: IndexedDB on Web; SQLite on iOS and Android.
 - `src/ui/`: reusable controls, forms, and feature screens.
 - `integrations/`: optional provider, read-only stdio MCP, and connected HTTP server. Read [integration boundaries](INTEGRATIONS.md) before changing authorization or write tools.

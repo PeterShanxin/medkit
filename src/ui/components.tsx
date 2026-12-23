@@ -13,8 +13,9 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Check, ChevronDown, X, type LucideIcon } from 'lucide-react-native';
-import { ZodError } from 'zod';
-import { fonts, useTheme } from './theme';
+import { fontStyle, useTheme } from './theme';
+import { formErrorMessage, type Message } from '../i18n';
+import { useI18n } from './language';
 import { hasConnection } from '../storage/connection';
 import { useRecords, uuid } from './store';
 import type { RecordEdit } from '../application/service';
@@ -41,7 +42,7 @@ export function Copy({
       accessibilityRole={heading ? 'header' : undefined}
       selectable={selectable}
       style={{
-        fontFamily: fonts[weight],
+        ...fontStyle(weight),
         fontSize: size,
         lineHeight: size * 1.45,
         color: muted ? t.muted : t.ink,
@@ -191,7 +192,7 @@ export function Field({
         secureTextEntry={secure}
         autoCorrect={!secure}
         style={{
-          fontFamily: fonts.regular,
+          ...fontStyle('regular'),
           fontSize: 16,
           color: t.ink,
           borderWidth: 1,
@@ -225,6 +226,10 @@ export function Choice({
 }) {
   const [open, setOpen] = useState(false);
   const t = useTheme();
+  const { tr } = useI18n();
+  const chosen =
+    options.find((option) => option.value === value)?.label ??
+    tr('common.choose');
   return (
     <View style={{ gap: 7 }}>
       <Copy size={13} weight="medium">
@@ -232,7 +237,7 @@ export function Choice({
       </Copy>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}: ${options.find((option) => option.value === value)?.label ?? 'Choose'}`}
+        accessibilityLabel={tr('common.labelValue', { label, value: chosen })}
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen(!open)}
         style={{
@@ -247,9 +252,7 @@ export function Choice({
           gap: 12,
         }}
       >
-        <Copy style={{ flex: 1 }}>
-          {options.find((option) => option.value === value)?.label ?? 'Choose'}
-        </Copy>
+        <Copy style={{ flex: 1 }}>{chosen}</Copy>
         <ChevronDown size={18} color={t.muted} />
       </Pressable>
       {open && (
@@ -417,7 +420,7 @@ export function FormDialog({
   children,
   onClose,
   onSubmit,
-  submitLabel = 'Save',
+  submitLabel,
   destructive = false,
 }: React.PropsWithChildren<{
   title: string;
@@ -427,25 +430,20 @@ export function FormDialog({
   destructive?: boolean;
 }>) {
   const t = useTheme();
+  const { tr, say } = useI18n();
   const { busy, beginEdit } = useRecords();
   const [edit] = useState(() => beginEdit(uuid()));
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Message | null>(null);
   const submit = async () => {
     if (saving || busy) return;
     setSaving(true);
-    setError('');
+    setError(null);
     try {
       await onSubmit(edit);
       onClose();
     } catch (cause) {
-      setError(
-        cause instanceof ZodError
-          ? (cause.issues[0]?.message ?? 'Check the entered information.')
-          : cause instanceof Error
-            ? cause.message
-            : 'The change was not saved. Try again.',
-      );
+      setError(formErrorMessage(cause, 'error.notSaved'));
     } finally {
       setSaving(false);
     }
@@ -496,7 +494,7 @@ export function FormDialog({
             </Copy>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close dialog"
+              accessibilityLabel={tr('shell.closeDialog')}
               disabled={saving}
               onPress={onClose}
               style={{
@@ -518,7 +516,7 @@ export function FormDialog({
             }}
           >
             {children}
-            {error && <Notice danger>{error}</Notice>}
+            {error && <Notice danger>{say(error)}</Notice>}
           </ScrollView>
           <View
             style={{
@@ -532,13 +530,17 @@ export function FormDialog({
             }}
           >
             <Button
-              label="Cancel"
+              label={tr('common.cancel')}
               kind="quiet"
               disabled={saving}
               onPress={onClose}
             />
             <Button
-              label={saving ? 'Saving…' : submitLabel}
+              label={
+                saving
+                  ? tr('common.saving')
+                  : (submitLabel ?? tr('common.save'))
+              }
               kind={destructive ? 'danger' : 'primary'}
               disabled={saving || busy}
               onPress={() => void submit()}
@@ -551,7 +553,8 @@ export function FormDialog({
 }
 
 export function LoadingRecords() {
-  const { error, refresh, disconnect } = useRecords();
+  const { problem, refresh, disconnect } = useRecords();
+  const { tr, say } = useI18n();
   const t = useTheme();
   return (
     <View
@@ -567,13 +570,13 @@ export function LoadingRecords() {
       <Copy size={36} weight="display">
         MedKit
       </Copy>
-      {error ? (
+      {problem.length ? (
         <>
-          <Notice>{error}</Notice>
-          <Button label="Retry" onPress={() => void refresh()} />
+          <Notice>{say(problem)}</Notice>
+          <Button label={tr('common.retry')} onPress={() => void refresh()} />
           {hasConnection() && (
             <Button
-              label="Sign out of connected space"
+              label={tr('shell.signOutConnected')}
               kind="quiet"
               onPress={() => void disconnect().catch(() => refresh())}
             />
@@ -582,7 +585,7 @@ export function LoadingRecords() {
       ) : (
         <>
           <ActivityIndicator color={t.accent} />
-          <Copy muted>Opening your records…</Copy>
+          <Copy muted>{tr('shell.openingRecords')}</Copy>
         </>
       )}
     </View>

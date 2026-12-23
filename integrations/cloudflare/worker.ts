@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { httpServerHandler } from 'cloudflare:node';
 import { z } from 'zod';
-import { createServerApp } from '../server/app';
+import { createServerApp, failure } from '../server/app';
 import { configuredClientSchema } from '../server/oauth';
 import { hash } from '../server/database';
 import { openD1 } from './d1';
@@ -51,10 +51,10 @@ export default {
       (request.headers.has('Origin') &&
         request.headers.get('Origin') !== base.origin)
     )
-      return Response.json(
-        { error: 'This request origin is not allowed.' },
-        { status: 403, headers: { 'Cache-Control': 'no-store' } },
-      );
+      return Response.json(failure('error.originNotAllowed'), {
+        status: 403,
+        headers: { 'Cache-Control': 'no-store' },
+      });
     if (!dynamic.test(route)) {
       const target = appRoute.test(url.pathname)
         ? new Request(new URL('/index.html', url), request)
@@ -90,13 +90,10 @@ export default {
       !allowed.success ||
       (login && !(await env.LOGIN_LIMIT.limit({ key })).success)
     )
-      return Response.json(
-        { error: 'Too many requests. Try again in a minute.' },
-        {
-          status: 429,
-          headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' },
-        },
-      );
+      return Response.json(failure('error.tooManyRequests'), {
+        status: 429,
+        headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' },
+      });
     return bridge.fetch!(request, env, ctx);
   },
   async scheduled(_event, env) {

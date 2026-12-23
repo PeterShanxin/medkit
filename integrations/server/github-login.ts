@@ -101,10 +101,7 @@ export class GitHubLogin {
   }
   async finish(state: string, browser: string, code?: string) {
     if (!state || !browser)
-      throw new RequestError(
-        401,
-        'Start GitHub sign-in again in this browser.',
-      );
+      throw new RequestError(401, 'error.githubStartAgain');
     // Consume before network IO. Concurrent callbacks cannot exchange one intent twice.
     const pending = await this.db.atomic(async () => {
       const value = await this.db.get(
@@ -117,14 +114,11 @@ export class GitHubLogin {
         value.expiresAt <= this.now() ||
         value.browserHash !== hash(browser)
       )
-        throw new RequestError(
-          401,
-          'Start GitHub sign-in again in this browser.',
-        );
+        throw new RequestError(401, 'error.githubStartAgain');
       await this.db.delete('github-login', hash(state));
       return value;
     });
-    if (!code) throw new RequestError(401, 'GitHub sign-in was not completed.');
+    if (!code) throw new RequestError(401, 'error.githubNotCompleted');
     let githubId: string;
     try {
       const tokenResponse = await this.fetcher(
@@ -175,10 +169,7 @@ export class GitHubLogin {
           .parse(await profileResponse.json()).id,
       );
     } catch {
-      throw new RequestError(
-        502,
-        'GitHub sign-in could not be verified. Start again.',
-      );
+      throw new RequestError(502, 'error.githubNotVerified');
     }
     // Provider ID binds the invitation to a person even if their username changes.
     const session = await new Members(this.db, this.config).login(

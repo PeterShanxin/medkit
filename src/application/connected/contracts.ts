@@ -91,10 +91,14 @@ export const aiWriteSettingsSchema = z
   .strict();
 export type AiWriteSettings = z.infer<typeof aiWriteSettingsSchema>;
 export type ProposalInput = z.infer<typeof proposalInputSchema>;
-export const reviewSchema = z.object({
-  id: idSchema,
+const descriptionSchema = z.object({
   title: z.string(),
   details: z.array(z.object({ label: z.string(), value: z.string() })),
+});
+export type Description = z.infer<typeof descriptionSchema>;
+export const reviewSchema = z.object({
+  id: idSchema,
+  ...descriptionSchema.shape,
   userStatement: z.string(),
   status: z.enum([
     'pending',
@@ -111,6 +115,11 @@ export const reviewSchema = z.object({
   clientName: z.string(),
 });
 export type Review = z.infer<typeof reviewSchema>;
+/** What the owner's browser receives. Assistants get the English review without translations. */
+export const ownerReviewSchema = reviewSchema.extend({
+  translations: z.record(z.string(), descriptionSchema).optional(),
+});
+export type OwnerReview = z.infer<typeof ownerReviewSchema>;
 export const connectionSchema = z.object({
   id: idSchema,
   clientName: z.string(),

@@ -6,10 +6,12 @@ import { z } from 'zod';
 import { connectionRequest } from '../../storage/connected-client';
 import { Button, Copy, Notice, Panel, SectionTitle } from '../components';
 import { PageHeading } from '../Shell';
+import { useI18n } from '../language';
 import { useRecords } from '../store';
 
 export function IntegrationsScreen() {
   const router = useRouter();
+  const { tr } = useI18n();
   const { connected } = useRecords();
   const [mcpUrl, setMcpUrl] = useState('');
   const [claudeClientId, setClaudeClientId] = useState('');
@@ -38,92 +40,67 @@ export function IntegrationsScreen() {
     <>
       <View style={{ marginBottom: 18 }}>
         <Button
-          label="Settings"
+          label={tr('common.settings')}
           icon={ArrowLeft}
           kind="quiet"
           small
           onPress={() => router.push('/settings')}
         />
       </View>
-      <PageHeading title="Apps & access" />
+      <PageHeading title={tr('integrations.title')} />
       <View style={{ maxWidth: 800, gap: 24 }}>
         <Panel>
-          <SectionTitle title="Use MedKit with an AI assistant" />
+          <SectionTitle title={tr('integrations.useWithAssistant')} />
           <View style={{ gap: 16 }}>
-            <Copy>
-              Ask about your cabinet, or send a photo of a medicine package. The
-              assistant shows you a summary and saves the entry once you confirm
-              in the chat. You can undo any saved change in Connections, or
-              choose to review every change there first.
-            </Copy>
-            <Copy weight="medium">1. Sign in to your MedKit space</Copy>
+            <Copy>{tr('integrations.intro')}</Copy>
+            <Copy weight="medium">{tr('integrations.stepSignIn')}</Copy>
             <Copy muted>
               {connected
-                ? 'You are signed in to MedKit. Continue to step 2 to connect this account to an assistant.'
-                : 'Use your invited GitHub account. Each person gets a separate cabinet. Local records stay on this device unless you explicitly upload them.'}
+                ? tr('integrations.signedIn')
+                : tr('integrations.signedOut')}
             </Copy>
             {!connected && (
               <Link href="/connections">
-                <Copy>Sign in to MedKit →</Copy>
+                <Copy>{tr('integrations.signIn')}</Copy>
               </Link>
             )}
-            <Copy weight="medium">2. Connect an assistant</Copy>
+            <Copy weight="medium">{tr('integrations.stepConnect')}</Copy>
             <Copy weight="medium" size={14}>
-              ChatGPT
+              {tr('integrations.chatgpt')}
             </Copy>
-            <Copy muted>
-              Open ChatGPT on the web. If MedKit is already available to your
-              ChatGPT account or workspace, select it and choose Connect. Sign
-              in to MedKit with the same GitHub account and review the requested
-              permissions.
-            </Copy>
+            <Copy muted>{tr('integrations.chatgptSteps')}</Copy>
             <Link
               href="https://chatgpt.com/plugins"
               target="_blank"
               rel="noopener noreferrer"
             >
-              <Copy>Open ChatGPT plugins ↗</Copy>
+              <Copy>{tr('integrations.chatgptPlugins')}</Copy>
             </Link>
-            <Notice>
-              MedKit is not listed in the public plugin directory. A MedKit
-              invitation gives you Web access; your host must separately arrange
-              plugin access for your ChatGPT account or workspace.
-            </Notice>
+            <Notice>{tr('integrations.chatgptNotListed')}</Notice>
             <Copy weight="medium" size={14}>
-              Claude
+              {tr('integrations.claude')}
             </Copy>
-            <Copy muted>
-              On claude.ai, open Customize → Connectors and choose Add custom
-              connector. Enter the connection address below. For the OAuth
-              client, choose your own client, enter the client ID and leave the
-              client secret empty. Then choose Connect, sign in to MedKit with
-              the same GitHub account and review the requested permissions.
-            </Copy>
+            <Copy muted>{tr('integrations.claudeSteps')}</Copy>
             {mcpUrl ? (
               <View style={{ gap: 4 }}>
                 <Copy muted size={13}>
-                  Connection address
+                  {tr('integrations.connectionAddress')}
                 </Copy>
                 <Copy selectable>{mcpUrl}</Copy>
               </View>
             ) : (
-              <Copy muted>
-                Open the hosted Web app to find its connection address.
-              </Copy>
+              <Copy muted>{tr('integrations.addressMissing')}</Copy>
             )}
             {claudeClientId ? (
               <View style={{ gap: 4 }}>
                 <Copy muted size={13}>
-                  OAuth client ID
+                  {tr('integrations.clientId')}
                 </Copy>
                 <Copy selectable>{claudeClientId}</Copy>
               </View>
             ) : (
               mcpUrl && (
-                <Notice>
-                  Claude is not registered for this MedKit website yet. Ask your
-                  host to add Claude&apos;s callback before you connect.
-                </Notice>
+                <Notice>{tr('integrations.claudeNotRegistered')}</Notice>
               )
             )}
             <Link
@@ -131,62 +108,37 @@ export function IntegrationsScreen() {
               target="_blank"
               rel="noopener noreferrer"
             >
-              <Copy>Claude custom connector guide ↗</Copy>
+              <Copy>{tr('integrations.claudeGuide')}</Copy>
             </Link>
             <Copy muted size={13}>
-              Read access is enough to ask about records. To prepare additions
-              or corrections, also enable “Allow requests to add or correct
-              records”. You can revoke access later in Connections.
+              {tr('integrations.permissions')}
             </Copy>
-            <Copy weight="medium">3. Ask in your message</Copy>
-            <Copy muted>
-              In ChatGPT, select @MedKit. In Claude, make sure MedKit is turned
-              on under + → Connectors.
-            </Copy>
-            <Copy selectable>
-              List my medicines and show any low-stock or expiry alerts.
-            </Copy>
-            <Copy selectable>
-              Here is a photo of a medicine package. Read the name, ingredients,
-              strength, unit, quantity and expiry, ask me about anything you
-              cannot read, show me a summary, and save it after I confirm.
-            </Copy>
-            <Copy selectable>
-              I actually took [medicine], [amount and unit], at [date, time and
-              time zone]. Record the dose after I confirm the summary.
-            </Copy>
-            <Copy muted>
-              Check every detail in the summary against the package before you
-              say yes. Symptoms, recoveries and dose corrections still come to
-              Connections for your review, and so does everything if you turn
-              direct saving off. A suggestion or plan is never a record of a
-              dose taken.
-            </Copy>
+            <Copy weight="medium">{tr('integrations.stepAsk')}</Copy>
+            <Copy muted>{tr('integrations.selectMedkit')}</Copy>
+            <Copy selectable>{tr('integrations.promptList')}</Copy>
+            <Copy selectable>{tr('integrations.promptPhoto')}</Copy>
+            <Copy selectable>{tr('integrations.promptDose')}</Copy>
+            <Copy muted>{tr('integrations.checkSummary')}</Copy>
             <Copy muted size={13}>
-              Only your authorized connected records are shared. Your AI
-              provider may retain returned information and any photo you send.
-              No MedKit API key is needed. Account and workspace restrictions
-              apply; start on the web.
+              {tr('integrations.sharing')}
             </Copy>
             <Link
               href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt"
               target="_blank"
               rel="noopener noreferrer"
             >
-              <Copy>ChatGPT connection requirements ↗</Copy>
+              <Copy>{tr('integrations.chatgptRequirements')}</Copy>
             </Link>
           </View>
         </Panel>
         <Panel>
-          <SectionTitle title="Other MCP clients" />
-          <Copy muted>
-            Compatible clients can request access to the same private account.
-            Your host must register the client's exact callback before
-            connecting.
-          </Copy>
+          <SectionTitle title={tr('integrations.otherClients')} />
+          <Copy muted>{tr('integrations.otherClientsDetail')}</Copy>
           <Button
             label={
-              advanced ? 'Hide connection details' : 'Show connection details'
+              advanced
+                ? tr('integrations.hideDetails')
+                : tr('integrations.showDetails')
             }
             kind="quiet"
             onPress={() => setAdvanced(!advanced)}
@@ -196,15 +148,10 @@ export function IntegrationsScreen() {
               {mcpUrl ? (
                 <Copy selectable>{mcpUrl}</Copy>
               ) : (
-                <Copy>
-                  Open the hosted Web app to find its connection address.
-                </Copy>
+                <Copy>{tr('integrations.addressMissing')}</Copy>
               )}
               <Copy muted size={13}>
-                Use OAuth with PKCE and a host-provided client ID. Never paste
-                an owner key or the GitHub application secret into an AI client.
-                Creating a custom ChatGPT plugin may require host setup and an
-                eligible ChatGPT account.
+                {tr('integrations.advanced')}
               </Copy>
             </View>
           )}

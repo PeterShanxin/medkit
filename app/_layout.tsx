@@ -6,6 +6,7 @@ import { DMSans_500Medium } from '@expo-google-fonts/dm-sans/500Medium';
 import { DMSans_700Bold } from '@expo-google-fonts/dm-sans/700Bold';
 import { Fraunces_400Regular } from '@expo-google-fonts/fraunces/400Regular';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { LanguageProvider } from '../src/ui/language';
 import { StoreProvider } from '../src/ui/store';
 import { useTheme } from '../src/ui/theme';
 import { Shell, WebOfflineRegistration } from '../src/ui/Shell';
@@ -20,13 +21,15 @@ export default function RootLayout() {
   if (!loaded && !error) return null;
   return (
     <SafeAreaProvider>
-      <StoreProvider>
-        <ThemedStatusBar />
-        <WebOfflineRegistration />
-        <Shell>
-          <Slot />
-        </Shell>
-      </StoreProvider>
+      <LanguageProvider>
+        <StoreProvider>
+          <ThemedStatusBar />
+          <WebOfflineRegistration />
+          <Shell>
+            <Slot />
+          </Shell>
+        </StoreProvider>
+      </LanguageProvider>
     </SafeAreaProvider>
   );
 }
