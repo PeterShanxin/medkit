@@ -1,4 +1,5 @@
 export { advisor } from './advisor';
+export { backup } from './backup';
 export { cabinet } from './cabinet';
 export { card } from './card';
 export { common } from './common';

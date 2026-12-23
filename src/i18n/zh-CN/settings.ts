@@ -21,9 +21,7 @@ export const settings: Messages = {
     '记录保存在你的在线空间，本机也有一份下载的副本。修改记录需要联网。本机原有的本地记录不受影响。MedKit 不加密数据库，请为设备设置锁屏，并使用你自己专用的浏览器个人资料。',
   storageLocal:
     '记录保存在本机，不需要账号，也不需要云同步。MedKit 不加密数据库，请为设备设置锁屏，并使用你自己专用的浏览器个人资料。',
-  storageLimits:
-    '清理存储空间时，浏览器数据可能会一起删掉。导出文件含有敏感信息，请妥善保管，只分享给你信任的人。',
-  exportAll: '导出全部记录',
+  documentLimits: '就诊摘要和用药卡含有敏感信息，请只分享给你信任的人。',
   aiAccess: 'AI 与外部应用',
   aiAccessConnected: '在“连接”中管理已授权的应用，查看它们提出的更改。',
   aiAccessLocal:

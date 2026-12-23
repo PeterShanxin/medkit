@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { Link, router } from 'expo-router';
 import { View } from 'react-native';
-import { Download, Plus } from 'lucide-react-native';
-import { localDate, type State } from '../../domain/model';
-import { errorMessage, message, UserError, type Message } from '../../i18n';
-import { saveExport } from '../../storage/export-file';
+import { Plus } from 'lucide-react-native';
+import { type State } from '../../domain/model';
+import { message, UserError, type Message } from '../../i18n';
 import {
   Button,
   Choice,
@@ -21,11 +20,11 @@ import { AppLanguageChoice } from '../LanguageChoice';
 import { useI18n } from '../language';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
+import { BackupPanel } from './BackupPanel';
 import { InvitationsPanel } from './InvitationsPanel';
 
 export function SettingsScreen() {
-  const { state, run, mode, setMode, erase, exportRecords, connected } =
-    useRecords();
+  const { state, run, mode, setMode, erase, connected } = useRecords();
   const i18n = useI18n();
   const { tr, say, list } = i18n;
   const [profile, setProfile] = useState(false);
@@ -35,20 +34,6 @@ export function SettingsScreen() {
   const [notice, setNotice] = useState<Message | null>(null);
   const [error, setError] = useState<Message | null>(null);
   if (!state) return null;
-  const exportAll = async () => {
-    try {
-      setError(null);
-      await saveExport(
-        `medkit-records-${localDate()}.json`,
-        await exportRecords(),
-        'application/json',
-        tr('common.exportTitle'),
-      );
-      setNotice(message('settings.exported'));
-    } catch (cause) {
-      setError(errorMessage(cause, 'error.exportFailed'));
-    }
-  };
   return (
     <>
       <PageHeading
@@ -118,7 +103,7 @@ export function SettingsScreen() {
               : tr('settings.storageLocal')}
           </Copy>
           <Copy muted size={13} style={{ marginTop: 12 }}>
-            {tr('settings.storageLimits')}
+            {tr('settings.documentLimits')}
           </Copy>
           <View
             style={{
@@ -129,23 +114,18 @@ export function SettingsScreen() {
             }}
           >
             <Button
-              label={tr('settings.exportAll')}
-              icon={Download}
-              kind="secondary"
-              onPress={() => void exportAll()}
-            />
-            <Button
               label={tr('common.consultationSummary')}
-              kind="quiet"
+              kind="secondary"
               onPress={() => setExportingSummary(true)}
             />
             <Button
               label={tr('common.medicationCard')}
-              kind="quiet"
+              kind="secondary"
               onPress={() => router.push('/card')}
             />
           </View>
         </Panel>
+        <BackupPanel key={connected ? state.profile.id : mode} />
         <Panel>
           <SectionTitle title={tr('settings.aiAccess')} />
           <Copy muted size={14}>

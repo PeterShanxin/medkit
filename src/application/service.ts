@@ -2,10 +2,25 @@ import { type Command, type Mutation } from '../domain/commands';
 import { validateState } from '../domain/invariants';
 import { exportSchema, type State } from '../domain/model';
 import { transition } from '../domain/transition';
+import {
+  applyBackup,
+  dropExpired,
+  emptyLog,
+  undoBackup,
+  type Backup,
+  type BackupLog,
+  type StoredRecords,
+} from './backup';
 
 export interface RecordStore {
   read(): Promise<State | null>;
   transact(update: (current: State | null) => State): Promise<State>;
+  /** Unreadable notes about backups count as none. */
+  readLog(): Promise<BackupLog>;
+  /** Writes the records and the backup log together, or neither of them. */
+  transactWithLog(
+    update: (current: State | null, log: BackupLog) => StoredRecords,
+  ): Promise<State>;
   clear(): Promise<void>;
   close(): void;
 }
@@ -54,8 +69,42 @@ export class MedkitService {
     );
   }
   async erase(): Promise<State> {
-    // Replace the single aggregate atomically; audit and idempotency records are erased too.
-    return this.store.transact(() => this.initial());
+    // Replace the single aggregate atomically; audit, idempotency records and replaced records are erased too.
+    return this.store.transactWithLog(() => ({
+      state: this.initial(),
+      log: emptyLog,
+    }));
+  }
+  async backupLog(): Promise<BackupLog> {
+    try {
+      const saved = await this.store.readLog();
+      if (dropExpired(saved, this.clock()) === saved) return saved;
+      await this.store.transactWithLog((current, log) => ({
+        state: current ?? this.initial(),
+        log: dropExpired(log, this.clock()),
+      }));
+      return await this.store.readLog();
+    } catch {
+      // The records matter more than the notes about their backups.
+      return emptyLog;
+    }
+  }
+  /** Call this after the file was handed over, so that a failed export is not noted. */
+  async noteExport(): Promise<void> {
+    await this.store.transactWithLog((current, log) => ({
+      state: current ?? this.initial(),
+      log: { ...log, exportedAt: this.clock() },
+    }));
+  }
+  restore(backup: Backup, seen: State): Promise<State> {
+    return this.store.transactWithLog((current, log) =>
+      applyBackup(current, log, backup, seen, this.clock()),
+    );
+  }
+  undoRestore(seen: State): Promise<State> {
+    return this.store.transactWithLog((current, log) =>
+      undoBackup(current, dropExpired(log, this.clock()), seen),
+    );
   }
   close() {
     this.store.close();

@@ -12,6 +12,7 @@ import { randomUUID } from 'expo-crypto';
 import { message, userError, type Message } from '../i18n';
 import { useI18n } from './language';
 import { MedkitService, type RecordEdit } from '../application/service';
+import { emptyLog, type Backup, type BackupLog } from '../application/backup';
 import { createDemo } from '../application/demo';
 import { type Command } from '../domain/commands';
 import { emptyState, type State } from '../domain/model';
@@ -38,7 +39,15 @@ interface StoreContext {
   refresh(): Promise<void>;
   beginEdit(operationId: string): RecordEdit;
   run(commands: Command[], edit?: RecordEdit): Promise<void>;
-  exportRecords(): Promise<string>;
+  /** Hands the exported text to `save`, and notes the date when that succeeds. */
+  exportRecords(save: (content: string) => Promise<void>): Promise<void>;
+  /** When these records were last exported, and what a restore replaced. */
+  backupLog: BackupLog;
+  /** Why a backup cannot be restored here now. */
+  restoreProblem: Message | null;
+  /** Replaces all records, unless they are no longer the ones that the person saw. */
+  restore(backup: Backup, seen: State): Promise<void>;
+  undoRestore(seen: State): Promise<void>;
   erase(): Promise<void>;
   connected: boolean;
   signInRequired: boolean;
@@ -76,6 +85,7 @@ function SessionProvider({
   const [state, setState] = useState<State | null>(null);
   const [service, setService] = useState<RecordsService | null>(null);
   const [problem, setProblem] = useState<Message[]>([]);
+  const [backupLog, setBackupLog] = useState<BackupLog>(emptyLog);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const channel = useMemo(
@@ -101,9 +111,11 @@ function SessionProvider({
       .then(async (opened) => {
         current = opened;
         const records = await current.load();
+        const log = await current.backupLog();
         if (active) {
           setService(current);
           setState(records);
+          setBackupLog(log);
           setProblem(syncProblem(current));
         } else current.close();
       })
@@ -127,8 +139,10 @@ function SessionProvider({
     }
     try {
       const records = await service.load();
+      const log = await service.backupLog();
       if (latest.current !== service) return;
       setState(records);
+      setBackupLog(log);
       setProblem(syncProblem(service));
     } catch {
       if (latest.current === service)
@@ -191,15 +205,31 @@ function SessionProvider({
       setBusy(false);
     }
   };
-  const erase = async () => {
-    if (!service) return;
+  const replaceAll = async (
+    replace: (service: RecordsService) => Promise<State>,
+  ) => {
+    if (!service) throw userError('error.loadingRetry');
     setBusy(true);
     try {
-      setState(await service.erase());
+      const records = await replace(service);
+      const log = await service.backupLog();
       channel?.postMessage('changed');
+      if (latest.current !== service) return;
+      setState(records);
+      setBackupLog(log);
+      setProblem(syncProblem(service));
     } finally {
       setBusy(false);
     }
+  };
+  const exportRecords = async (save: (content: string) => Promise<void>) => {
+    if (!service) throw userError('error.loading');
+    await save(await service.export());
+    // The file is already saved, so a missing note is no reason to report a failure.
+    await service.noteExport().catch(() => {});
+    const log = await service.backupLog();
+    channel?.postMessage('changed');
+    if (latest.current === service) setBackupLog(log);
   };
   return (
     <Context.Provider
@@ -212,7 +242,20 @@ function SessionProvider({
         refresh,
         run,
         beginEdit,
-        erase,
+        backupLog,
+        restoreProblem:
+          service instanceof ConnectedService ? service.restoreProblem : null,
+        restore: (backup, seen) =>
+          replaceAll((current) => current.restore(backup, seen)),
+        undoRestore: (seen) =>
+          replaceAll((current) => {
+            // A connected space takes a backup only while it is empty, so nothing was replaced.
+            if (current instanceof ConnectedService)
+              throw userError('error.undoUnavailable');
+            return current.undoRestore(seen);
+          }),
+        erase: () => replaceAll((current) => current.erase()),
+        exportRecords,
         connected: service instanceof ConnectedService,
         signInRequired:
           service instanceof ConnectedService && service.signInRequired,
@@ -230,10 +273,6 @@ function SessionProvider({
           setState(emptyState(uuid()));
           setService(null);
           setAttempt((value) => value + 1);
-        },
-        exportRecords: async () => {
-          if (!service) throw userError('error.loading');
-          return service.export();
         },
       }}
     >
