@@ -5,6 +5,7 @@ import { wrangler, wranglerOutput } from './commands';
 import {
   assertMigrationsApplied,
   checkRelease,
+  isReleasedBy,
   liveVersion,
   releaseConfig,
   releaseSettings,
@@ -38,21 +39,24 @@ async function release() {
   const live = () =>
     liveVersion(wranglerOutput(['deployments', 'status', '--json', ...config]));
   const previous = live();
+  const message = `Release ${commit}`;
   try {
-    wrangler([
-      'deploy',
-      '--keep-vars',
-      '--message',
-      `Release ${commit}`,
-      ...config,
-    ]);
+    wrangler(['deploy', '--keep-vars', '--message', message, ...config]);
     await checkRelease(
       settings.baseUrl,
       readFileSync('dist/index.html', 'utf8'),
     );
   } catch (error) {
-    // A rejected upload never goes live. A later failure can leave the new version live.
-    if (live() !== previous)
+    // A rejected upload never goes live. A later failure can leave this release live.
+    // Never replace a version that another deployment made live in the meantime.
+    const current = live();
+    const restore =
+      current !== previous &&
+      isReleasedBy(
+        wranglerOutput(['versions', 'view', current, '--json', ...config]),
+        message,
+      );
+    if (restore)
       wrangler([
         'rollback',
         previous,
@@ -61,9 +65,10 @@ async function release() {
         `Restore after failed release of ${commit}`,
         ...config,
       ]);
-    throw new Error(`Release failed. Version ${previous} is live.`, {
-      cause: error,
-    });
+    throw new Error(
+      `Release failed. Version ${restore ? previous : current} is live.`,
+      { cause: error },
+    );
   }
   console.log(`Released ${commit}. Previous version: ${previous}.`);
 }

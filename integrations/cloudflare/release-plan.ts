@@ -60,6 +60,19 @@ export function liveVersion(status: string) {
   return deploymentSchema.parse(JSON.parse(status)).versions[0]!.version_id;
 }
 
+/** Whether a version came from this release, and not from another deployment. */
+export function isReleasedBy(version: string, message: string) {
+  return (
+    z
+      .object({
+        annotations: z
+          .looseObject({ 'workers/message': z.string().optional() })
+          .optional(),
+      })
+      .parse(JSON.parse(version)).annotations?.['workers/message'] === message
+  );
+}
+
 type Fetch = (url: URL) => Promise<Response>;
 
 /** Resolves once the public site serves this build and its server answers. */

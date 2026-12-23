@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import {
   assertMigrationsApplied,
   checkRelease,
+  isReleasedBy,
   liveVersion,
   releaseConfig,
   releaseSettings,
@@ -67,6 +68,17 @@ it('identifies one fully live version and refuses a split deployment', () => {
     });
   expect(liveVersion(status(100))).toBe(version);
   expect(() => liveVersion(status(50, 50))).toThrow();
+});
+
+it('recognizes only its own version, so that it cannot undo another deployment', () => {
+  const from = (annotations?: object) => JSON.stringify({ annotations });
+  expect(
+    isReleasedBy(from({ 'workers/message': 'Release a' }), 'Release a'),
+  ).toBe(true);
+  expect(
+    isReleasedBy(from({ 'workers/message': 'Release b' }), 'Release a'),
+  ).toBe(false);
+  expect(isReleasedBy(from(), 'Release a')).toBe(false);
 });
 
 it('accepts a release only when the new page and the server both answer', async () => {

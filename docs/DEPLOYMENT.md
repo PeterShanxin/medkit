@@ -54,7 +54,7 @@ A release keeps the live Worker variables and secrets. Change them in the dashbo
 
 **Migrations stop a release.** An automatic release never changes the database, and the default Workers Builds token has no D1 permission. If a commit adds a migration, the build fails and the live version stays. Review the migration and apply it with `npx wrangler d1 migrations apply DB --remote --config wrangler.production.jsonc`. Then set `MEDKIT_APPLIED_MIGRATION` to the new file name and retry the build.
 
-**Failed releases.** A failed build or a rejected upload leaves the live version in place. After an upload, the release waits until the public address serves the new page and the server answers. If that does not happen within about a minute, it restores the previous version and the build fails.
+**Failed releases.** A failed build or a rejected upload leaves the live version in place. After an upload, the release waits until the public address serves the new page and the server answers. If that does not happen within about a minute, it restores the previous version and the build fails. It never replaces a version that another deployment made live in the meantime.
 
 **Roll back by hand.** Open the Worker's **Deployments** page and roll back to an earlier version, or run `npx wrangler rollback VERSION_ID --name medkit`. A rollback does not change D1. The next merge to `main` releases again, so revert the faulty commit too.
 
