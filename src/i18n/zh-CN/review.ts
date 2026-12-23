@@ -45,8 +45,8 @@ export const review: Messages = {
 
   none: '没有填写',
   notLinked: '未关联',
-  ingredient: '{ingredient}，{amount} {strengthUnit}/{per} {unit}',
-  ingredientUnknown: '{ingredient}，含量未知（{strengthUnit}/{per} {unit}）',
+  ingredient: '{ingredient}，{amount} {strengthUnit} / {per} {unit}',
+  ingredientUnknown: '{ingredient}，含量未知（{strengthUnit} / {per} {unit}）',
   ingredientSeparator: '；',
   classification_otc: '非处方药',
   classification_prescription: '处方药',

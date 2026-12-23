@@ -20,7 +20,7 @@ export const plans: Messages = {
   pause: '暂停',
   resume: '继续',
   complete: '完成计划',
-  discontinue: '停用计划',
+  discontinue: '停用',
   empty: '还没有用药计划',
   emptyDetail:
     '可以记录医生提供的计划，也可以记录自己的计划。MedKit 绝不会把计划时间当成已用药。',

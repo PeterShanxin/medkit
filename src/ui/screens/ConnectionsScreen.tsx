@@ -46,7 +46,7 @@ const scopeNames = {
 export function ConnectionsScreen() {
   const router = useRouter();
   const i18n = useI18n();
-  const { tr, say, dateTime, format } = i18n;
+  const { tr, say, date, dateTime } = i18n;
   const { state, connected, connect, disconnect, refresh, mode } = useRecords();
   const subject = connected ? state?.profile.id : undefined;
   const connectionRequest = useCallback(
@@ -437,7 +437,7 @@ export function ConnectionsScreen() {
                       : tr('connections.canRead')}{' '}
                     ·{' '}
                     {tr('connections.endsUnused', {
-                      date: format(new Date(c.expiresAt), {}),
+                      date: date(c.expiresAt),
                     })}
                   </Copy>
                   <Copy muted size={12}>

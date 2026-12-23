@@ -48,6 +48,8 @@ export function applyLanguage(language: string, chosen: string | null): void {
   root.lang = language;
   // The bundled fonts already contain their bold shapes. See fontStyle in the theme.
   root.style.setProperty('font-synthesis', 'none');
+  // Avoids a last line with a single character.
+  root.style.setProperty('text-wrap-style', 'pretty');
   // A connected server reads this for the pages it renders, such as authorization.
   // Browsers may expire it early, so every visit sets it again.
   document.cookie = `medkit_language=${chosen ?? ''}; path=/; max-age=${chosen ? year : 0}; samesite=lax`;

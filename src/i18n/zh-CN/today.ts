@@ -21,7 +21,7 @@ export const today: Messages = {
   viewAll: '查看全部',
   record: '记录用药',
   noPlans: '没有进行中的计划',
-  noPlansDetail: '在这里保存用药说明。实际用药后，再单独记录。',
+  noPlansDetail: '这里放用药说明，实际用药另外记录。',
   addPlan: '添加计划',
   confirmedDosesOnly: '只有确认过的实际用药，才会计入你的用药历史。',
   recent: '最近记录',

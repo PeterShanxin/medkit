@@ -152,7 +152,9 @@ test.describe('on a Chinese device', () => {
     await button(page, '加入药箱').click();
     await open(page, '药箱');
     await button(page, '打开“Panadol 必理痛”').click();
-    await expect(page.getByText('500 mg/1 片', { exact: true })).toBeVisible();
+    await expect(
+      page.getByText('500 mg / 1 片', { exact: true }),
+    ).toBeVisible();
     await expect(page.getByText('20 片', { exact: true }).last()).toBeVisible();
     await button(page, '记录用药').first().click();
     await page.getByLabel('用量（片）', { exact: true }).fill('１');

@@ -9,7 +9,7 @@ export const medicine: Messages = {
   edit: '编辑药品',
   archivedNotice: '已归档。历史记录仍然保留。',
   formulation: '成分与含量',
-  strength: '{amount} {unit}/{per}',
+  strength: '{amount} {unit} / {per}',
   strengthUnknown: '含量未知（{per}）',
   noIngredients: '未记录成分。',
   labelChecked: '标签由你核对过，未经临床核实。',

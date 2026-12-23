@@ -10,7 +10,7 @@ export const cabinet: Messages = {
   all: '全部',
   available: '有效期内',
   open: '打开“{medicine}”',
-  strength: '{amount} {unit}/{per}',
+  strength: '{amount} {unit} / {per}',
   ingredientCount: '{count} 种成分',
   expiredStock: '有过期库存',
   checkExpiry: '需核对有效期',

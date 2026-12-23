@@ -94,7 +94,7 @@ export function TodayScreen() {
                 }}
               >
                 <Copy
-                  size={10}
+                  size={language === 'en' ? 10 : 12}
                   weight="bold"
                   style={{ letterSpacing: language === 'en' ? 1.7 : 0 }}
                 >

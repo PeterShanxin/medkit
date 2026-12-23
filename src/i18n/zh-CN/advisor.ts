@@ -42,7 +42,7 @@ export const advisor: Messages = {
   before: '用药之前',
   question: '想问药剂师的问题（选填）',
   questionExample: '例如：我药箱里的哪些药，应该先问问药剂师？',
-  questionHint: '会写进导出的就诊摘要。MedKit 不会解读，也不会保存。',
+  questionHint: '会写进导出的就诊摘要。MedKit 不解读，也不保存。',
   urgent: '我有严重症状，可能需要紧急就医',
   urgentHint: '例如：严重呼吸困难、胸痛或晕倒。',
   urgentNotice:
@@ -58,7 +58,7 @@ export const advisor: Messages = {
     '现有的记录检查没有发现问题。这不能说明某种药或某种搭配是安全的。',
   prepare: '为就诊做准备',
   prepareDetail:
-    '带上一份摘要，里面有进行中的计划、最近的实际用药、过敏和病程。应用判断不了的，医生可以帮你看。',
+    '摘要里有进行中的计划、最近的实际用药、过敏和病程。应用判断不了的，医生可以帮你看。',
   exportSummary: '导出就诊摘要',
   updateContext: '更新健康情况',
   healthHub: 'HealthHub 药品资料（英文）',

@@ -38,7 +38,7 @@ Use these terms in `src/i18n/zh-CN`. Agree on a new term here before you use it 
 | missed                          | 漏用                   | the person forgot                               |
 | correct a dose, corrected       | 更正用药记录、已作废   | not 已更正, which reads as a valid entry        |
 | pause, resume                   | 暂停、继续             | 恢复 is kept for recovery                       |
-| complete, discontinue (a plan)  | 完成计划、停用计划     | 完成 alone reads as today's dose being done     |
+| complete, discontinue (a plan)  | 完成计划、停用         | 完成 alone reads as today's dose being done     |
 | episode                         | 病程                   |                                                 |
 | recovered                       | 已恢复                 | not 痊愈 or 治愈                                |
 | symptom, observation            | 症状、症状记录         |                                                 |
