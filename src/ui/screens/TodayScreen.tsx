@@ -50,11 +50,20 @@ export function TodayScreen() {
   return (
     <>
       <PageHeading title="Today">
-        <Button
-          label="Record a dose"
-          icon={Plus}
-          onPress={() => setDialog(cabinet.length ? 'dose' : 'medicine')}
-        />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+          <Button
+            label="Record a dose"
+            icon={Plus}
+            onPress={() => setDialog(cabinet.length ? 'dose' : 'medicine')}
+          />
+          {(!!cabinet.length || !!state.doses.length) && (
+            <Button
+              label="Medication card"
+              kind="secondary"
+              onPress={() => router.push('/card')}
+            />
+          )}
+        </View>
       </PageHeading>
       <View
         style={{

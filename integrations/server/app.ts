@@ -577,6 +577,7 @@ export function createServerApp(options: ServerOptions) {
         '/settings',
         '/connections',
         '/integrations',
+        '/card',
         '/medicine/:id',
       ],
       (_req, res) => res.sendFile(path.join(root, 'index.html')),

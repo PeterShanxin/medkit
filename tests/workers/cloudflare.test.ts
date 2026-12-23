@@ -202,6 +202,7 @@ afterAll(async () => {
 });
 it('serves the built app and keeps private routes out of static fallback', async () => {
   expect((await request('/cabinet')).status).toBe(200);
+  expect((await request('/card')).status).toBe(200);
   expect((await request('/api/records')).status).toBe(401);
   expect((await request('/api/missing')).status).toBe(404);
   expect(
