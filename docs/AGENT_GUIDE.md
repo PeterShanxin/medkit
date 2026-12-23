@@ -21,4 +21,4 @@ Use the scripts in `package.json` as the command authority. Connected database c
 
 Update the README when supported behavior or setup changes. Update architecture documentation when boundaries change. Keep root agent entry files pointer-only. Link to existing policies instead of duplicating them. Do not save task prompts or session notes as project guidance.
 
-Before handoff, inspect the full diff, verify referenced paths, remove task-owned scratch files and unused dependencies, and report executed checks, limitations, and Git status. Do not merge, release, deploy, or change repository administration without task authorization.
+Before handoff, inspect the full diff, verify referenced paths, remove task-owned scratch files and unused dependencies, and report executed checks, limitations, and Git status. Do not merge, release, deploy, or change repository administration without task authorization. A merge to `main` can start an [automatic release](DEPLOYMENT.md#automatic-releases).

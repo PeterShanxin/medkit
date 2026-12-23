@@ -27,7 +27,36 @@ Local D1 lives in the ignored `.wrangler/` directory. Use synthetic records ther
 5. Run `npm run worker:account -- --remote --config wrangler.production.jsonc --output /absolute/private/medkit-owner.json` once. Store that credential file privately. If the command reports an uncertain failure, keep the file and check whether that subject exists before creating another account. D1 receives only the key hash.
 6. Open the public URL and sign in through **Manage connections**. Keep local records separate for testing. Uploading actual records is an independent, explicit action in MedKit.
 
-No paid plan, custom domain, CI deployment credential, public signup endpoint, or automatic upload is required. Deployment is manual. After later changes, run verification and the same deployment command. Do not delete or recreate the D1 database to fix an application deployment.
+No paid plan, custom domain, CI deployment credential, public signup endpoint, or automatic upload is required. After later changes, run verification and the same deployment command, or set up [automatic releases](#automatic-releases). Do not delete or recreate the D1 database to fix an application deployment.
+
+## Automatic releases
+
+After a merge to `main`, the Verify workflow runs every check. If all checks pass, it moves the `production` branch to that commit. Cloudflare [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) then builds and deploys `production`. Do not commit to `production` directly. Without a connected Worker, the branch has no effect.
+
+Deploy by hand once before you connect the Worker. In the Cloudflare dashboard, open the Worker, then **Settings → Build**, and connect this repository:
+
+| Setting           | Value                    |
+| ----------------- | ------------------------ |
+| Production branch | `production`             |
+| Build command     | `npm run build:web`      |
+| Deploy command    | `npm run worker:release` |
+| Preview builds    | Off                      |
+
+Add these build variables. They are not secrets:
+
+| Build variable             | Value                                                                       |
+| -------------------------- | --------------------------------------------------------------------------- |
+| `MEDKIT_D1_DATABASE_ID`    | The production D1 ID                                                        |
+| `MEDKIT_BASE_URL`          | The exact public origin, the same as the Worker variable                    |
+| `MEDKIT_APPLIED_MIGRATION` | The newest file in `integrations/cloudflare/migrations` that D1 has applied |
+
+A release keeps the live Worker variables and secrets. Change them in the dashboard, under the Worker's **Settings → Variables and Secrets**. If you also deploy by hand, make the same change in `wrangler.production.jsonc`, because a manual deployment replaces the live variables. Other settings come from `wrangler.jsonc`.
+
+**Migrations stop a release.** An automatic release never changes the database, and the default Workers Builds token has no D1 permission. If a commit adds a migration, the build fails and the live version stays. Review the migration and apply it with `npx wrangler d1 migrations apply DB --remote --config wrangler.production.jsonc`. Then set `MEDKIT_APPLIED_MIGRATION` to the new file name and retry the build.
+
+**Failed releases.** A failed build or a rejected upload leaves the live version in place. After an upload, the release waits until the public address serves the new page and the server answers. If that does not happen within about a minute, it restores the previous version and the build fails. It never replaces a version that another deployment made live in the meantime.
+
+**Roll back by hand.** Open the Worker's **Deployments** page and roll back to an earlier version, or run `npx wrangler rollback VERSION_ID --name medkit`. A rollback does not change D1. The next merge to `main` releases again, so revert the faulty commit too.
 
 ## Optional GitHub sign-in
 
