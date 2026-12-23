@@ -345,3 +345,26 @@ test('medication card separates doses taken from stock at home and saves a PDF',
   ).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('an open medication card is made again when the date changes', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date(2026, 11, 23, 23, 58) });
+  await page.goto('/');
+  await page
+    .getByRole('button', { name: 'Explore sample data', exact: true })
+    .click();
+  await page
+    .getByRole('button', { name: 'Medication card', exact: true })
+    .click();
+  const card = page.getByRole('img', { name: /^Medication card/ });
+  await expect(card).toHaveAttribute(
+    'aria-label',
+    /24 Nov 2026 to 23 Dec 2026/,
+  );
+  await page.clock.fastForward('03:00');
+  await expect(card).toHaveAttribute(
+    'aria-label',
+    /25 Nov 2026 to 24 Dec 2026/,
+  );
+});

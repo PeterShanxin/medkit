@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { ArrowLeft, Download } from 'lucide-react-native';
-import { Image, Platform, View } from 'react-native';
+import { AppState, Image, Platform, View } from 'react-native';
 import { imagePdf, type PdfPage } from '../../application/image-pdf';
 import {
   cardText,
@@ -37,8 +37,22 @@ export function CardScreen() {
   const [drawn, setDrawn] = useState<DrawnCard | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [today, setToday] = useState(() => localDate());
+  // The period and expiry warnings depend on the date, so a card left open
+  // overnight is made again.
+  useEffect(() => {
+    const update = () => setToday(localDate());
+    const timer = setInterval(update, 30_000);
+    const subscription = AppState.addEventListener('change', (status) => {
+      if (status === 'active') update();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, []);
   // Connected mode reloads the same records every few seconds. Rebuild the card
-  // only when a record or an option changes, so the preview stays still.
+  // only when a record, an option or the date changes, so the preview stays still.
   const records =
     state &&
     JSON.stringify([
@@ -50,7 +64,7 @@ export function CardScreen() {
   const card = useMemo(
     () =>
       state ? medicationCard(state, { taken, home, days: Number(days) }) : null,
-    [records, taken, home, days],
+    [records, taken, home, days, today],
   );
 
   useEffect(() => {
