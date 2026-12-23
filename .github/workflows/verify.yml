@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -32,3 +32,22 @@ jobs:
             playwright-report/
           if-no-files-found: ignore
           retention-days: 7
+  release:
+    # Cloudflare deploys the production branch. Only commits that pass every check reach it.
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Move production to this commit
+        run: |
+          refs="repos/$GITHUB_REPOSITORY/git"
+          if gh api "$refs/ref/heads/production" --silent; then
+            gh api -X PATCH "$refs/refs/heads/production" -f sha="$GITHUB_SHA" -F force=false --silent
+          else
+            gh api -X POST "$refs/refs" -f ref=refs/heads/production -f sha="$GITHUB_SHA" --silent
+          fi

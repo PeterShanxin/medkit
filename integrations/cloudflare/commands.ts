@@ -5,15 +5,22 @@ import { z } from 'zod';
 import { configuredClientSchema } from '../server/oauth';
 import { githubConfig } from '../server/github-login';
 
-export function wrangler(args: string[]) {
-  execFileSync(
+function run(args: string[], stdout: 'inherit' | 'pipe') {
+  return execFileSync(
     process.execPath,
     [path.resolve('node_modules/wrangler/bin/wrangler.js'), ...args],
     {
-      stdio: 'inherit',
+      stdio: ['inherit', stdout, 'inherit'],
+      encoding: 'utf8',
       env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
     },
   );
+}
+export function wrangler(args: string[]) {
+  run(args, 'inherit');
+}
+export function wranglerOutput(args: string[]) {
+  return run(args, 'pipe');
 }
 export function productionConfig(file: string) {
   if (path.resolve(file) === path.resolve('wrangler.jsonc'))
