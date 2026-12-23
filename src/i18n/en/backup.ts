@@ -39,13 +39,13 @@ export const backup = {
     'Some records on this device are not in the backup. They will be removed.',
   removedMedicines: 'Medicines to be removed: {names}',
   replaceDetail:
-    'The backup replaces everything on this device. Nothing is merged. MedKit first saves your current records as a file. You can also undo the restore for {days} days.',
+    'The backup replaces everything on this device. Nothing is merged. MedKit first exports your current records to a file. You can also undo the restore for {days} days.',
   fillDetail:
     'There are no records on this device yet. You can undo the restore for {days} days.',
   spaceDetail:
     'This connected space is empty. It can take a backup only once, and you cannot undo it. Check that this is the right file.',
   undoEnds:
-    'You changed records after the last restore. If you continue, you can go back to your current records, but no longer to the ones before that restore.',
+    'You restored a backup before. If you continue, undo brings back your current records, but no longer the ones from before that restore.',
   replace: 'Replace my records',
   fill: 'Restore records',
   undoQuestion: 'Undo the restore?',
@@ -54,5 +54,5 @@ export const backup = {
   undoRemovedNotice:
     'Some current records were not there before the restore. They will be removed.',
   undoChanged:
-    'You changed records after the restore, and the undo removes those changes. MedKit first saves your current records as a file.',
+    'You changed records after the restore, and the undo removes those changes. MedKit first exports your current records to a file.',
 } as const;

@@ -190,25 +190,30 @@ export class ConnectedService {
   }
   async erase(): Promise<State> {
     if (!this.current) throw userError('error.reconnectToDelete');
-    return this.accept(
+    const state = await this.accept(
       await connectionRequest(
         'erase',
         { version: this.current.version },
         this.subject,
       ),
     );
+    await this.noteBackup(null);
+    return state;
   }
   backupLog(): Promise<BackupLog> {
     return this.cache.readLog().catch(() => emptyLog);
   }
-  async noteExport(): Promise<void> {
-    await this.cache.transactWithLog((current, log) => {
-      if (!current) throw userError('error.loading');
-      return {
-        state: current,
-        log: { ...log, exportedAt: new Date().toISOString() },
-      };
-    });
+  noteExport(): Promise<void> {
+    return this.noteBackup(new Date().toISOString());
+  }
+  /** Notes when the records in this space were last written to a file. */
+  private async noteBackup(exportedAt: string | null): Promise<void> {
+    await this.cache
+      .transactWithLog((current, log) => {
+        if (!current) throw userError('error.loading');
+        return { state: current, log: { ...log, exportedAt } };
+      })
+      .catch(() => {});
   }
   /** Why a backup cannot go into this space now. The server takes one only before the first save. */
   get restoreProblem(): Message | null {
@@ -221,8 +226,9 @@ export class ConnectedService {
     // The space also stores its version next to the records.
     if (size > maxSpaceBytes - 100)
       throw userError('error.backupTooLargeForSpace');
+    let state: State;
     try {
-      return await this.accept(
+      state = await this.accept(
         await connectionRequest('import', backup, this.subject),
       );
     } catch (error) {
@@ -232,8 +238,10 @@ export class ConnectedService {
         error.status < 500
       )
         throw error;
-      return this.restoreResult(backup, error);
+      state = await this.restoreResult(backup, error);
     }
+    await this.noteBackup(backup.exportedAt);
+    return state;
   }
   /** Finds out whether a restore without a clear answer reached the space. */
   private async restoreResult(backup: Backup, error: unknown): Promise<State> {

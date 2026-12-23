@@ -110,8 +110,8 @@ function SessionProvider({
     })()
       .then(async (opened) => {
         current = opened;
-        const records = await current.load();
         const log = await current.backupLog();
+        const records = await current.load();
         if (active) {
           setService(current);
           setState(records);
@@ -138,8 +138,9 @@ function SessionProvider({
       return;
     }
     try {
-      const records = await service.load();
+      // Records come last: a save during another wait would be hidden by an older copy.
       const log = await service.backupLog();
+      const records = await service.load();
       if (latest.current !== service) return;
       setState(records);
       setBackupLog(log);
@@ -212,12 +213,12 @@ function SessionProvider({
     setBusy(true);
     try {
       const records = await replace(service);
-      const log = await service.backupLog();
       channel?.postMessage('changed');
       if (latest.current !== service) return;
       setState(records);
-      setBackupLog(log);
       setProblem(syncProblem(service));
+      const log = await service.backupLog();
+      if (latest.current === service) setBackupLog(log);
     } finally {
       setBusy(false);
     }

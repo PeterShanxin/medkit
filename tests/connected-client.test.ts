@@ -280,6 +280,7 @@ describe('restoring a backup into a connected space', () => {
       profile: { ...state.profile, id: subject },
     });
     expect(english.say(client.restoreProblem!)).toContain('never used');
+    expect((await client.backupLog()).exportedAt).toBe(now);
   });
   it('leaves a space with saved records alone and says what to do', async () => {
     const { client, subject, db } = await space();

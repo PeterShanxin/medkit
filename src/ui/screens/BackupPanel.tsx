@@ -103,7 +103,7 @@ export function BackupPanel() {
       return [tr('backup.fillDetail', { days: undoDays })];
     return [
       tr('backup.replaceDetail', { days: undoDays }),
-      ...(replaced && changedSinceRestore(shown, replaced)
+      ...(replaced && hasRecords(replaced.state)
         ? [tr('backup.undoEnds')]
         : []),
     ];

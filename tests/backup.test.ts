@@ -224,6 +224,7 @@ describe('reading a backup file', () => {
     expect(failure(file())).toBe('accepted');
     expect(failure(file().replaceAll('\n', '\r\n'))).toBe('accepted');
     expect(failure(JSON.stringify(JSON.parse(file())))).toBe('accepted');
+    expect(failure('\uFEFF' + file())).toBe('accepted');
   });
   it.each([
     ['an empty file', ''],
@@ -272,7 +273,7 @@ describe('reading a backup file', () => {
     ])
       expect(failure(text)).not.toContain('Secret');
   });
-  it('reads years of records', () => {
+  it('reads years of records without a long wait', () => {
     const { state, dose } = fixture();
     const template = mutate(state, dose(1)).doses[0]!;
     state.doses = Array.from({ length: 15_000 }, () => ({
@@ -282,6 +283,27 @@ describe('reading a backup file', () => {
     const text = JSON.stringify(backupOf(state), null, 2);
     expect(text.length).toBeLessThan(maxBackupBytes);
     expect(parseBackup(text).state.doses).toHaveLength(15_000);
+    // The time must not grow with the product of two lists.
+    state.doses = [];
+    state.episodes = Array.from({ length: 20_000 }, (_, index) => ({
+      id: randomUUID(),
+      title: `Synthetic ${index}`,
+      onsetAt: now,
+      notes: '',
+      createdAt: now,
+      resolvedAt: null,
+    }));
+    state.observations = state.episodes.map(({ id }) => ({
+      id: randomUUID(),
+      episodeId: id,
+      symptom: 'Synthetic',
+      severity: 'mild',
+      at: now,
+      notes: '',
+    }));
+    const started = performance.now();
+    parseBackup(JSON.stringify(backupOf(state)));
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 });
 
@@ -423,19 +445,11 @@ describe('replacing the records on a device', () => {
     );
     expect(await service.load()).toEqual(changed);
   });
-  it("keeps the person's own records through a second restore", async () => {
-    const { service, own, backup } = await restored();
+  it('goes back one restore at a time', async () => {
+    const { service, backup } = await restored();
     const second = backupOf(fullRecords());
     await service.restore(second, backup.state);
-    expect(await service.undoRestore(second.state)).toEqual(own);
-  });
-  it('goes back to the first backup when the device was empty before it', async () => {
-    const { service } = await open(new IDBFactory());
-    const first = backupOf(fullRecords());
-    await service.restore(first, await service.load());
-    const second = backupOf(fullRecords());
-    await service.restore(second, first.state);
-    expect(await service.undoRestore(second.state)).toEqual(first.state);
+    expect(await service.undoRestore(second.state)).toEqual(backup.state);
   });
   it('goes back to the latest records when they changed between two restores', async () => {
     const { service } = await restored();
@@ -462,6 +476,31 @@ describe('replacing the records on a device', () => {
     await service.erase();
     expect(await store.readLog()).toEqual({ exportedAt: null, replaced: null });
     expect(hasRecords(await service.load())).toBe(false);
+  });
+  it('deletes replaced records that this version cannot read', async () => {
+    const { service, store, factory } = await restored();
+    const raw = <T>(
+      use: (records: globalThis.IDBObjectStore) => IDBRequest<T>,
+    ): Promise<T> =>
+      new Promise((resolve, reject) => {
+        const request = factory.open('records', 1);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const tx = request.result.transaction('records', 'readwrite');
+          const result = use(tx.objectStore('records'));
+          tx.oncomplete = () => {
+            request.result.close();
+            resolve(result.result);
+          };
+        };
+      });
+    const log = await store.readLog();
+    await raw((records) => records.put({ ...log, later: 1 }, 'backup'));
+    await service.erase();
+    expect(await raw((records) => records.get('backup'))).toEqual({
+      exportedAt: null,
+      replaced: null,
+    });
   });
   it('dates the last export of the records that are shown', async () => {
     let time = now;

@@ -39,7 +39,8 @@ export const emptyLog: BackupLog = { exportedAt: null, replaced: null };
 /** Damaged notes about backups must never keep a person from opening the records. */
 export function readLog(value: unknown): BackupLog {
   const log = backupLogSchema.safeParse(value);
-  return log.success ? log.data : emptyLog;
+  // A new object, so that the stores see the difference and overwrite what they could not read.
+  return log.success ? log.data : { ...emptyLog };
 }
 
 const formatSchema = z.object({ format: z.literal('medkit') });
@@ -51,7 +52,8 @@ const newerSchema = z.object({
 export function parseBackup(text: string): Backup {
   let value: unknown;
   try {
-    value = JSON.parse(text);
+    // Some editors add a byte order mark.
+    value = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
     // A file that was cut short still starts like an export.
     throw userError(
@@ -112,23 +114,16 @@ export function applyBackup(
   now: string,
 ): StoredRecords {
   checkSeen(current, seen);
-  const { revision } = backup.state;
   return {
     state: backup.state,
     log: {
       exportedAt: backup.exportedAt,
-      replaced:
-        log.replaced &&
-        hasRecords(log.replaced.state) &&
-        !changedSinceRestore(current, log.replaced)
-          ? // The current records are only the last backup. The way back leads to the person's own.
-            { ...log.replaced, restoredAt: now, revision }
-          : {
-              state: current,
-              exportedAt: log.exportedAt,
-              restoredAt: now,
-              revision,
-            },
+      replaced: {
+        state: current,
+        exportedAt: log.exportedAt,
+        restoredAt: now,
+        revision: backup.state.revision,
+      },
     },
   };
 }
