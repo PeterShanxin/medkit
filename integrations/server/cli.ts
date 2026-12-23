@@ -37,9 +37,11 @@ async function main() {
       ),
     );
     const prune = () => {
-      void db.pruneReviewDrafts().catch(() => {
-        console.error('Review draft cleanup did not complete.');
-      });
+      void Promise.all([db.pruneExpired(), db.pruneReviewDrafts()]).catch(
+        () => {
+          console.error('Database cleanup did not complete.');
+        },
+      );
     };
     prune();
     const cleanup = setInterval(prune, 60 * 60_000);

@@ -34,7 +34,12 @@ type Transaction = {
   cache: Map<string, Row | null>;
   ranges: Map<string, string | null>;
   writes: Map<string, Row | Read>;
+  // Statements for a whole namespace. They run before the row writes.
+  bulk: Statement[];
+  bulkChanged: Map<string, 'cleared' | 'updated'>;
 };
+/** D1 limits one bound value to 2 MB, so a larger row is bound on its own. */
+const separateRowBytes = 100_000;
 const rowKey = (namespace: string, key: string) =>
   JSON.stringify([namespace, key]);
 
@@ -48,6 +53,7 @@ export class Database {
       id = rowKey(namespace, key);
     const staged = tx?.writes.get(id);
     if (staged) return 'value' in staged ? staged : null;
+    if (this.cleared(namespace)) return null;
     if (tx?.cache.has(id)) return tx.cache.get(id)!;
     const value = await this.sql
       .prepare('SELECT * FROM entries WHERE namespace=? AND key=?')
@@ -65,20 +71,33 @@ export class Database {
     const row = await this.row(namespace, key);
     return row ? schema.parse(JSON.parse(row.value)) : null;
   }
+  private cleared(namespace: string) {
+    const change = this.context.getStore()?.bulkChanged.get(namespace);
+    if (change === 'updated')
+      throw new Error('Read a namespace before its bulk update.');
+    return change === 'cleared';
+  }
+  /** Captures the range revision. The commit guard then detects any other change to it. */
+  private async observe(namespace: string) {
+    const tx = this.context.getStore();
+    if (!tx || tx.ranges.has(namespace)) return;
+    const version = await this.sql
+      .prepare('SELECT revision FROM namespaces WHERE namespace=?')
+      .bind(namespace)
+      .first<{ revision: string }>();
+    tx.ranges.set(namespace, version?.revision ?? null);
+  }
   private async rows(namespace: string): Promise<Row[]> {
     const tx = this.context.getStore();
+    const cleared = this.cleared(namespace);
     // Capture the range revision before reading rows. The commit guard detects phantoms.
-    if (tx && !tx.ranges.has(namespace)) {
-      const version = await this.sql
-        .prepare('SELECT revision FROM namespaces WHERE namespace=?')
-        .bind(namespace)
-        .first<{ revision: string }>();
-      tx.ranges.set(namespace, version?.revision ?? null);
-    }
-    const { results } = await this.sql
-      .prepare('SELECT * FROM entries WHERE namespace=?')
-      .bind(namespace)
-      .all<Row>();
+    await this.observe(namespace);
+    const { results } = cleared
+      ? { results: [] }
+      : await this.sql
+          .prepare('SELECT * FROM entries WHERE namespace=?')
+          .bind(namespace)
+          .all<Row>();
     // Range validation protects these cached rows, including against insert/delete phantoms.
     // Reuse them for later point reads so bulk revocation stays within D1 invocation limits.
     for (const row of results) {
@@ -113,29 +132,115 @@ export class Database {
       });
     });
   }
-  async delete(namespace: string, key?: string): Promise<void> {
+  async delete(namespace: string, key: string): Promise<void> {
     await this.atomic(async () => {
-      const keys =
-        key === undefined
-          ? (await this.rows(namespace)).map((r) => r.key)
-          : [key];
-      for (const k of keys) {
-        if (!this.context.getStore()!.ranges.has(namespace))
-          await this.row(namespace, k);
-        this.context.getStore()!.writes.set(rowKey(namespace, k), {
-          namespace,
-          key: k,
-          revision: null,
-        });
-      }
+      if (!this.context.getStore()!.ranges.has(namespace))
+        await this.row(namespace, key);
+      this.context.getStore()!.writes.set(rowKey(namespace, key), {
+        namespace,
+        key,
+        revision: null,
+      });
     });
   }
-  async removeWhere(namespace: string, predicate: (value: unknown) => boolean) {
+  /**
+   * Changes many rows of a namespace in one statement. It applies to the rows that exist
+   * when the transaction commits, before the row writes. Reading the namespace afterwards in the same transaction is an error.
+   */
+  private async bulk(
+    namespace: string,
+    statement: Statement,
+    change: 'cleared' | 'updated' = 'updated',
+  ) {
     await this.atomic(async () => {
-      for (const row of await this.rows(namespace))
-        if (predicate(JSON.parse(row.value)))
-          await this.delete(namespace, row.key);
+      const tx = this.context.getStore()!;
+      tx.bulk.push(statement);
+      tx.bulkChanged.set(namespace, change);
     });
+  }
+  async clear(namespace: string) {
+    await this.atomic(async () => {
+      const { writes } = this.context.getStore()!;
+      for (const [id, row] of writes)
+        if (row.namespace === namespace) writes.delete(id);
+      await this.bulk(
+        namespace,
+        this.sql
+          .prepare('DELETE FROM entries WHERE namespace=?')
+          .bind(namespace),
+        'cleared',
+      );
+    });
+  }
+  async rejectPendingDrafts(namespace: string, grantId?: string) {
+    await this.bulk(
+      namespace,
+      this.sql
+        .prepare(
+          `UPDATE entries SET value=json_set(value,'$.status','rejected'),
+          revision=lower(hex(randomblob(16)))
+          WHERE namespace=? AND json_extract(value,'$.status')='pending'
+          AND (? IS NULL OR json_extract(value,'$.grantId')=?)`,
+        )
+        .bind(namespace, grantId ?? null, grantId ?? null),
+    );
+  }
+  async removeForSubject(namespace: string, subject: string) {
+    await this.bulk(
+      namespace,
+      this.sql
+        .prepare(
+          "DELETE FROM entries WHERE namespace=? AND json_extract(value,'$.subject')=?",
+        )
+        .bind(namespace, subject),
+    );
+  }
+  async revokeForSubject(namespace: string, subject: string) {
+    await this.bulk(
+      namespace,
+      this.sql
+        .prepare(
+          `UPDATE entries SET value=json_set(value,'$.revoked',json('true')),
+          revision=lower(hex(randomblob(16)))
+          WHERE namespace=? AND json_extract(value,'$.subject')=?
+          AND json_extract(value,'$.revoked')=0`,
+        )
+        .bind(namespace, subject),
+    );
+  }
+  /** Empties a namespace in bounded steps, outside a transaction. */
+  async purge(namespace: string) {
+    for (let step = 0; step < 20; step++) {
+      const { results } = await this.sql
+        .prepare(
+          `DELETE FROM entries WHERE rowid IN (
+          SELECT rowid FROM entries WHERE namespace=? LIMIT 5000) RETURNING 1 AS n`,
+        )
+        .bind(namespace)
+        .all<{ n: number }>();
+      if (results.length < 5000) return;
+    }
+  }
+  /** Removes expired sessions, sign-in requests and tokens. Used refresh tokens stay until then. */
+  async pruneExpired(now = Date.now()) {
+    for (const [index, condition] of [
+      [
+        'entries_expiry',
+        "namespace IN ('sessions','oauth-pending','oauth-codes','oauth-access','oauth-refresh')",
+      ],
+      ['github_login_expiry', "namespace='github-login'"],
+    ])
+      await this.sql.batch([
+        this.sql
+          .prepare(
+            `DELETE FROM entries WHERE rowid IN (
+            SELECT rowid FROM entries INDEXED BY ${index} WHERE ${condition}
+            AND json_extract(value,'$.expiresAt') <= ?
+            ORDER BY json_extract(value,'$.expiresAt') LIMIT 5000
+          )`,
+          )
+          .bind(now),
+      ]);
   }
   // Keep only a digest of the request key to prevent replay after removing a draft.
   async pruneReviewDrafts(now = Date.now()) {
@@ -184,6 +289,8 @@ export class Database {
         cache: new Map(),
         ranges: new Map(),
         writes: new Map(),
+        bulk: [],
+        bulkChanged: new Map(),
       };
       try {
         return await this.context.run(tx, async () => {
@@ -202,7 +309,8 @@ export class Database {
     throw new RequestError(409, 'error.recordsChangedDuring');
   }
   private async commit(tx: Transaction) {
-    if (!tx.reads.size && !tx.ranges.size && !tx.writes.size) return;
+    if (!tx.reads.size && !tx.ranges.size && !tx.writes.size && !tx.bulk.length)
+      return;
     const id = randomUUID();
     const statements = [
       this.sql
@@ -229,9 +337,23 @@ export class Database {
             })),
           ),
         ),
+      ...tx.bulk,
     ];
     const writes = [...tx.writes.values()];
-    const upserts = writes.filter((row) => 'value' in row);
+    const upserts: Row[] = [];
+    for (const row of writes) {
+      if (!('value' in row)) continue;
+      if (row.value.length < separateRowBytes) upserts.push(row);
+      else
+        statements.push(
+          this.sql
+            .prepare(
+              `INSERT INTO entries(namespace,key,value,revision) VALUES (?,?,?,?)
+              ON CONFLICT(namespace,key) DO UPDATE SET value=excluded.value,revision=excluded.revision`,
+            )
+            .bind(row.namespace, row.key, row.value, row.revision),
+        );
+    }
     const deletions = writes.filter((row) => !('value' in row));
     if (upserts.length)
       statements.push(

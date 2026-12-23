@@ -33,8 +33,9 @@ export const configuredClientSchema = z
 const pendingSchema = z.object({
   clientId: z.string(),
   redirectUri: z.string(),
-  state: z.string().optional(),
-  codeChallenge: z.string(),
+  state: z.string().max(2048).optional(),
+  // The base64url form of a SHA-256 digest.
+  codeChallenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   scopes: z.array(connectionScopeSchema),
   expiresAt: z.number(),
 });
@@ -61,6 +62,8 @@ const tokenSchema = z.object({
 export type RemoteGrant = z.infer<typeof grantSchema>;
 /** A connection stays on while its client keeps refreshing tokens, and ends after this long unused. */
 export const connectionIdleMs = 90 * 24 * 60 * 60_000;
+/** Refreshing renews the end date of a connection at most this often. */
+const connectionRenewalMs = 60 * 60_000;
 export class OAuth implements OAuthServerProvider {
   readonly clientsStore;
   readonly resource: URL;
@@ -127,17 +130,16 @@ export class OAuth implements OAuthServerProvider {
       throw new InvalidScopeError('Unsupported MedKit permission.');
     if (!client.redirect_uris.includes(params.redirectUri))
       throw new InvalidRequestError('Unregistered callback.');
+    const pending = pendingSchema.safeParse({
+      clientId: client.client_id,
+      ...params,
+      scopes: [...new Set(parsed.data)],
+      expiresAt: this.now() + 5 * 60_000,
+    });
+    if (!pending.success)
+      throw new InvalidRequestError('Invalid state or code challenge.');
     const request = secret();
-    await this.db.put(
-      'oauth-pending',
-      hash(request),
-      pendingSchema.parse({
-        clientId: client.client_id,
-        ...params,
-        scopes: [...new Set(parsed.data)],
-        expiresAt: this.now() + 5 * 60_000,
-      }),
-    );
+    await this.db.put('oauth-pending', hash(request), pending.data);
     res.redirect(`/connect/consent?request=${encodeURIComponent(request)}`);
   }
   async pending(request: string) {
@@ -310,8 +312,11 @@ export class OAuth implements OAuthServerProvider {
       }
       const current = await this.grant(previous.grantId);
       // Each refresh restarts the idle window, so a connection in regular use never lapses.
-      const grant = { ...current, expiresAt: this.now() + connectionIdleMs };
-      await this.db.put('oauth-grants', grant.id, grant);
+      const renewed = { ...current, expiresAt: this.now() + connectionIdleMs };
+      const renew =
+        renewed.expiresAt - current.expiresAt >= connectionRenewalMs;
+      const grant = renew ? renewed : current;
+      if (renew) await this.db.put('oauth-grants', grant.id, grant);
       const requested = scopes?.length ? scopes : previous.scopes;
       if (
         requested.some((s) => !previous.scopes.includes(s as ConnectionScope))
@@ -358,16 +363,13 @@ export class OAuth implements OAuthServerProvider {
     const grant = await this.db.get('oauth-grants', id, grantSchema);
     if (!grant || (subject && grant.subject !== subject))
       throw new RequestError(404, 'error.connectionUnavailable');
+    if (grant.revoked) return;
     await this.db.put('oauth-grants', id, { ...grant, revoked: true });
   }
   async revokeAll(subject: string) {
     await this.db.atomic(async () => {
-      await this.db.removeWhere(
-        'oauth-codes',
-        (value) => codeSchema.parse(value).subject === subject,
-      );
-      for (const g of await this.db.list('oauth-grants', grantSchema))
-        if (g.subject === subject) await this.revoke(g.id, subject);
+      await this.db.removeForSubject('oauth-codes', subject);
+      await this.db.revokeForSubject('oauth-grants', subject);
     });
   }
   async list(subject: string) {

@@ -282,6 +282,14 @@ export function medicationContext(
   };
 }
 
+/** Each entry of the summary takes one line. */
+const oneLine = (text: string) =>
+  text
+    .split(/[\n\r\v\f\u0085\u2028\u2029]+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' / ');
+
 export function consultationSummary(
   state: State,
   i18n: Localizer,
@@ -358,5 +366,7 @@ export function consultationSummary(
     ),
     '',
     tr('summary.limits'),
-  ].join('\n');
+  ]
+    .map(oneLine)
+    .join('\n');
 }

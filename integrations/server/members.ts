@@ -104,11 +104,7 @@ export class Members {
       });
       if (member.subject) {
         const subject = member.subject;
-        await this.db.removeWhere(
-          'sessions',
-          (value) =>
-            z.object({ subject: idSchema }).parse(value).subject === subject,
-        );
+        await this.db.removeForSubject('sessions', subject);
         await oauth.revokeAll(subject);
         await records.cancelGrant(subject);
       }

@@ -58,6 +58,17 @@ const storedProposal = z.union([
 const reviewNotAvailable = () =>
   new RequestError(404, 'error.reviewUnavailable');
 const defaultAiWrites: AiWriteSettings = { directSave: true };
+/** The owner's list of requests holds every stored draft. */
+const draftBytes = 100_000;
+/** Assistants stop here, so the owner always has room to undo, correct and add records. */
+const assistantRecordBytes = 900_000;
+function assertAssistantRoom(state: State) {
+  if (
+    new TextEncoder().encode(JSON.stringify(state)).length >
+    assistantRecordBytes
+  )
+    throw new RequestError(413, 'error.recordsTooLarge');
+}
 const operationSchema = z.object({ hash: z.string() });
 export class Records {
   constructor(
@@ -116,11 +127,15 @@ export class Records {
     return await this.db.atomic(async () => {
       const current = await this.assertVersion(subject, version);
       await this.db.save(subject, emptyState(subject), current.version + 1);
-      for (const namespace of ['proposals', 'operations', 'audit', 'settings'])
-        await this.db.delete(`${namespace}:${subject}`);
+      for (const namespace of ['proposals', 'operations', 'settings'])
+        await this.db.clear(`${namespace}:${subject}`);
       // The caller revokes all external grants in this same transaction.
       return await this.db.records(subject);
     });
+  }
+  /** The access history is metadata and can be long, so it is removed in steps. */
+  async eraseAudit(subject: string) {
+    await this.db.purge(`audit:${subject}`);
   }
   private async findProposal(namespace: string, requestKey: string) {
     const keyHash = hash(requestKey);
@@ -160,7 +175,9 @@ export class Records {
       const commands = changeCommands(input.change, randomUUID);
       const mutation: Mutation = { operationId: randomUUID(), commands };
       // Preview uses exactly the same validated application transition as owner writes.
-      applyRecordMutation(current.state, mutation, this.clock());
+      assertAssistantRoom(
+        applyRecordMutation(current.state, mutation, this.clock()),
+      );
       const proposal = savedProposal.parse({
         id: randomUUID(),
         ...describeChange(input.change, current.state, english),
@@ -178,6 +195,8 @@ export class Records {
         requestHash,
         requestKey,
       });
+      if (JSON.stringify(proposal).length > draftBytes)
+        throw new RequestError(413, 'error.invalidFields');
       await this.db.put(namespace, proposal.id, proposal);
       await this.db.audit(subject, 'change.prepare', grantId, 'pending');
       return reviewSchema.parse(proposal);
@@ -236,6 +255,7 @@ export class Records {
       if (!undo)
         return await this.propose(subject, grant.id, grant.clientName, input);
       const state = applyRecordMutation(current.state, mutation, this.clock());
+      assertAssistantRoom(state);
       await this.db.save(subject, state, current.version + 1);
       const saved = savedProposal.parse({
         id: randomUUID(),
@@ -326,21 +346,7 @@ export class Records {
   }
 
   async cancelGrant(subject: string, grantId?: string) {
-    for (const proposal of await this.db.list(
-      `proposals:${subject}`,
-      storedProposal,
-    )) {
-      if (
-        !('pruned' in proposal) &&
-        (!grantId || proposal.grantId === grantId) &&
-        proposal.status === 'pending'
-      ) {
-        await this.db.put(`proposals:${subject}`, proposal.id, {
-          ...proposal,
-          status: 'rejected',
-        });
-      }
-    }
+    await this.db.rejectPendingDrafts(`proposals:${subject}`, grantId);
   }
   async get(subject: string, grantId: string, id: string): Promise<Review> {
     const p = await this.db.get(`proposals:${subject}`, id, storedProposal);
