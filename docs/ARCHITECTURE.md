@@ -16,6 +16,16 @@ Symptoms are observations, not diagnoses. Consultation records distinguish user-
 
 On the Web, the card is drawn on a canvas and each page is stored as an image in the PDF. Device fonts supply Chinese characters, so no large font is bundled and the preview is the exported page. Text in the PDF cannot be selected. Drawing and saving happen on the device and work offline. Native builds have no canvas and share the same content as text.
 
+## Languages
+
+`src/i18n` holds every text that people read. English is the source catalog; its keys and placeholders are types, so a missing translation or a wrong placeholder does not compile. `tests/i18n.test.ts` also rejects unused messages and text written directly in a component. Application functions receive a `Localizer`. State keeps message keys instead of finished text, so visible notices follow a language change.
+
+The language is a device setting, not a record. It stays out of the record schema, exports, and connected accounts, so older clients and servers can still read the same records. The Web app keeps the choice in localStorage and copies it to a cookie for the pages that the server renders. Without a choice, the app follows the device and the server follows `Accept-Language`. The medication card and the summary share a second setting, because both go to the same reader.
+
+Text that a person typed is never translated. Each language has its own sample database, because sample records are written in one language.
+
+Assistants and stored records use English. A change proposal also stores its description in the other languages for the owner's screen; assistants do not receive those. MedKit's own sentences in a record stay English and are translated when shown. API errors contain the English text and a message key, which the app translates.
+
 ## Storage and offline behavior
 
 Both stores implement `RecordStore`. IndexedDB serializes read/write transactions on Web. Native SQLite uses an exclusive transaction and a single validated JSON aggregate. This keeps related changes atomic and allows the same application service on both platforms. The aggregate is intended for personal records, not a large clinical dataset.
