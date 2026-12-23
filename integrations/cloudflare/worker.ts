@@ -85,6 +85,7 @@ export default {
         '/api/login/github',
         '/api/login/github/callback',
         '/connect/approve',
+        '/authorize',
       ].includes(route);
     if (
       !allowed.success ||
@@ -97,23 +98,8 @@ export default {
     return bridge.fetch!(request, env, ctx);
   },
   async scheduled(_event, env) {
-    // Bounded, indexed cleanup. Used refresh tokens remain until grant expiry to detect replay.
-    await env.DB.prepare(
-      `DELETE FROM entries WHERE rowid IN (
-      SELECT rowid FROM entries WHERE namespace IN ('sessions','oauth-pending','oauth-codes','oauth-access','oauth-refresh')
-      AND json_extract(value,'$.expiresAt') <= ? ORDER BY json_extract(value,'$.expiresAt') LIMIT 500
-    )`,
-    )
-      .bind(Date.now())
-      .run();
-    await env.DB.prepare(
-      `DELETE FROM entries WHERE rowid IN (
-      SELECT rowid FROM entries WHERE namespace='github-login'
-      AND json_extract(value,'$.expiresAt') <= ? ORDER BY json_extract(value,'$.expiresAt') LIMIT 500
-    )`,
-    )
-      .bind(Date.now())
-      .run();
-    await openD1(env.DB).pruneReviewDrafts();
+    const db = openD1(env.DB);
+    await db.pruneExpired();
+    await db.pruneReviewDrafts();
   },
 } satisfies ExportedHandler<Bindings>;

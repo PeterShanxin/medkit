@@ -110,19 +110,22 @@ export function ConnectionsScreen() {
   }, [connectionRequest]);
   const load = useCallback(async () => {
     if (!connected) return;
-    try {
-      const [r, c, w] = await Promise.all([
-        connectionRequest('reviews'),
-        connectionRequest('connections'),
-        connectionRequest('settings/ai-writes'),
-      ]);
-      setReceived(z.array(ownerReviewSchema).parse(r));
-      setConnections(z.array(connectionSchema).parse(c));
-      setAiWrites(aiWriteSettingsSchema.parse(w));
-      setError(null);
-    } catch (cause) {
-      setError(errorMessage(cause, 'connections.refreshFailed'));
-    }
+    // Each part loads by itself, so a problem with one does not hide the others.
+    const results = await Promise.allSettled([
+      connectionRequest('connections').then((value) =>
+        setConnections(z.array(connectionSchema).parse(value)),
+      ),
+      connectionRequest('reviews').then((value) =>
+        setReceived(z.array(ownerReviewSchema).parse(value)),
+      ),
+      connectionRequest('settings/ai-writes').then((value) =>
+        setAiWrites(aiWriteSettingsSchema.parse(value)),
+      ),
+    ]);
+    const failed = results.find((result) => result.status === 'rejected');
+    setError(
+      failed ? errorMessage(failed.reason, 'connections.refreshFailed') : null,
+    );
   }, [connected, connectionRequest]);
   useEffect(() => {
     setSelected(null);

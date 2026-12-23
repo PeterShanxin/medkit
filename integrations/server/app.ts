@@ -118,7 +118,9 @@ export function createServerApp(options: ServerOptions) {
     next();
   });
   if (!options.externalRateLimit) app.use(rateLimit(300));
-  app.use(express.json({ limit: '2mb' }));
+  app.use(['/api', '/mcp'], express.json({ limit: '2mb' }));
+  // Authorization endpoints take small requests, also from people who are not signed in.
+  app.use(express.json({ limit: '16kb' }));
   app.use(express.urlencoded({ extended: false, limit: '8kb' }));
   const sameOrigin: RequestHandler = (req, res, next) => {
     if (req.headers.origin !== base.origin) {
@@ -312,19 +314,22 @@ export function createServerApp(options: ServerOptions) {
     sameOrigin,
     ownerJson((subject, req) => records.import(subject, req.body)),
   );
-  app.post(
-    '/api/erase',
-    sameOrigin,
-    ownerJson(async (subject, req) => {
+  app.post('/api/erase', sameOrigin, async (req, res) => {
+    const { subject, erased } = await db.atomic(async () => {
+      const subject = await owner(req);
       const { version } = z
         .object({ version: z.number().int().nonnegative() })
         .strict()
         .parse(req.body);
-      const result = await records.erase(subject, version);
+      const erased = await records.erase(subject, version);
       await oauth.revokeAll(subject);
-      return result;
-    }),
-  );
+      return { subject, erased };
+    });
+    // The records are gone and access has ended. The rest is metadata, so a failure here
+    // must not look like a failed deletion.
+    await records.eraseAudit(subject).catch(() => {});
+    res.json(erased);
+  });
   app.get(
     '/api/connections',
     ownerJson((subject) => oauth.list(subject)),
@@ -583,11 +588,16 @@ export function createServerApp(options: ServerOptions) {
         ? error.status
         : error instanceof z.ZodError || error instanceof DomainError
           ? 400
-          : 500;
+          : // The body parser rejects a request that is too large or not valid JSON.
+            error.type === 'entity.too.large'
+            ? 413
+            : error.type === 'entity.parse.failed'
+              ? 400
+              : 500;
     const key: ErrorKey =
       error instanceof UserError && 'key' in error.detail
         ? (error.detail.key as ErrorKey)
-        : status === 400
+        : status < 500
           ? 'error.invalidFields'
           : 'error.serverFailed';
     res.status(status);
