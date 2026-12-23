@@ -6,6 +6,8 @@ import {
 } from '../src/domain/model';
 import { transition } from '../src/domain/transition';
 import { type Command } from '../src/domain/commands';
+import { emptyLog } from '../src/application/backup';
+import type { RecordStore } from '../src/application/service';
 
 export const now = '2026-11-09T08:00:00.000Z';
 export const medicineInput: MedicineInput = {
@@ -65,4 +67,24 @@ export function fixture() {
     },
   });
   return { state, medicineId, batchId, dose };
+}
+
+/** Stands in for the copy of connected records in the browser. */
+export function memoryStore(cached: State | null = null): RecordStore {
+  let log = emptyLog;
+  return {
+    read: async () => cached,
+    transact: async (update) => (cached = update(cached)),
+    readLog: async () => log,
+    transactWithLog: async (update) => {
+      const next = update(cached, log);
+      log = next.log;
+      return (cached = next.state);
+    },
+    clear: async () => {
+      cached = null;
+      log = emptyLog;
+    },
+    close: () => {},
+  };
 }

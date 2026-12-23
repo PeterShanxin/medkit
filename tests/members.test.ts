@@ -7,10 +7,9 @@ import { openDatabase } from '../integrations/server/sqlite';
 import { Identity } from '../integrations/server/identity';
 import { Members, lookupGitHubUser } from '../integrations/server/members';
 import { createServerApp } from '../integrations/server/app';
-import { medicineInput } from './fixtures';
+import { medicineInput, memoryStore } from './fixtures';
 import { connectionScopes } from '../src/application/connected/contracts';
 import { ConnectedService } from '../src/storage/connected-client';
-import type { State } from '../src/domain/model';
 
 const cleanups: (() => void | Promise<void>)[] = [];
 it('authenticates public profile lookup only on GitHub and does not follow redirects or retry rate limits', async () => {
@@ -200,18 +199,7 @@ it('binds old browser actions to the displayed account before changing records',
       },
     }),
   );
-  let cached: State | null = null;
-  const client = new ConnectedService(
-    {
-      read: async () => cached,
-      transact: async (update) => (cached = update(cached)),
-      clear: async () => {
-        cached = null;
-      },
-      close: () => {},
-    },
-    a.subject,
-  );
+  const client = new ConnectedService(memoryStore(), a.subject);
   await client.load();
   activeToken = b.token;
   await expect(

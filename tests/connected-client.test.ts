@@ -1,25 +1,17 @@
 import { openDatabase } from '../integrations/server/sqlite';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Backup } from '../src/application/backup';
 import { randomUUID } from 'node:crypto';
 import { ConnectedService } from '../src/storage/connected-client';
-import type { RecordStore } from '../src/application/service';
 import type { State } from '../src/domain/model';
-import { fixture, medicineInput } from './fixtures';
+import { fixture, medicineInput, memoryStore, now } from './fixtures';
 import { english } from '../src/i18n';
 import { RequestError } from '../integrations/server/database';
 import { Records } from '../integrations/server/records';
 
 afterEach(() => vi.unstubAllGlobals());
 function setup(initial: State | null = null) {
-  let cached = initial;
-  const cache: RecordStore = {
-    read: async () => cached,
-    transact: async (update) => (cached = update(cached)),
-    clear: async () => {
-      cached = null;
-    },
-    close: () => {},
-  };
+  const cache = memoryStore(initial);
   const f = fixture();
   const subject = initial?.profile.id ?? f.state.profile.id;
   return { cache, client: new ConnectedService(cache, subject), f, subject };
@@ -234,4 +226,144 @@ it('allows correcting a definitively rejected form submission', async () => {
   expect(JSON.parse(fetcher.mock.lastCall![1].body).commands).toEqual([
     corrected,
   ]);
+});
+
+describe('restoring a backup into a connected space', () => {
+  async function space(
+    respond: (
+      path: string,
+      body: unknown,
+    ) => Promise<unknown> | undefined = () => undefined,
+  ) {
+    const db = openDatabase(':memory:');
+    const records = new Records(db);
+    const subject = randomUUID();
+    await db.initialize(subject);
+    vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+      const body: unknown = init.body
+        ? JSON.parse(String(init.body))
+        : undefined;
+      const answer =
+        (await respond(path, body)) ??
+        (path === '/api/import'
+          ? records.import(subject, body)
+          : path === '/api/records' && body
+            ? records.execute(subject, body)
+            : db.records(subject));
+      try {
+        return new Response(JSON.stringify(await answer));
+      } catch (error) {
+        if (!(error instanceof RequestError)) throw error;
+        return new Response(JSON.stringify({ error: error.message }), {
+          status: error.status,
+        });
+      }
+    });
+    const client = new ConnectedService(memoryStore(), subject);
+    return { client, records, subject, db };
+  }
+  const backup = (state: State): Backup => ({
+    format: 'medkit',
+    exportedAt: now,
+    state,
+  });
+
+  it('fills a space that was never used and keeps its own identity', async () => {
+    const { client, subject } = await space();
+    const { state } = fixture();
+    expect(client.restoreProblem).toBeTruthy();
+    await client.load();
+    expect(client.restoreProblem).toBeNull();
+    const restored = await client.restore(backup(state));
+    expect(restored).toEqual({
+      ...state,
+      profile: { ...state.profile, id: subject },
+    });
+    expect(english.say(client.restoreProblem!)).toContain('never used');
+  });
+  it('leaves a space with saved records alone and says what to do', async () => {
+    const { client, subject, db } = await space();
+    await client.load();
+    await client.execute({
+      operationId: randomUUID(),
+      commands: [
+        { type: 'medicine.save', id: randomUUID(), data: medicineInput },
+      ],
+    });
+    const before = await db.records(subject);
+    await expect(client.restore(backup(fixture().state))).rejects.toThrow(
+      'sign out in Connections',
+    );
+    expect(await db.records(subject)).toEqual(before);
+  });
+  it('recognizes a restore whose answer was lost', async () => {
+    const { state } = fixture();
+    let lose = true;
+    const s = await space((path, body) => {
+      if (path !== '/api/import' || !lose) return undefined;
+      lose = false;
+      return s.records.import(s.subject, body).then(() => {
+        throw new TypeError('Connection lost');
+      });
+    });
+    await s.client.load();
+    expect((await s.client.restore(backup(state))).medicines).toEqual(
+      state.medicines,
+    );
+  });
+  it('reports a restore that never arrived, and allows another try', async () => {
+    const { state } = fixture();
+    let fail = true;
+    const { client } = await space((path) =>
+      path === '/api/import' && fail
+        ? Promise.reject(new TypeError('Offline'))
+        : undefined,
+    );
+    await client.load();
+    await expect(client.restore(backup(state))).rejects.toThrow('Cannot reach');
+    fail = false;
+    expect((await client.restore(backup(state))).medicines).toHaveLength(1);
+  });
+  it('does not claim a result while the space cannot be reached', async () => {
+    let offline = false;
+    const { client } = await space(() =>
+      offline ? Promise.reject(new TypeError('Offline')) : undefined,
+    );
+    await client.load();
+    offline = true;
+    await expect(client.restore(backup(fixture().state))).rejects.toThrow(
+      'does not know whether',
+    );
+    await expect(client.restore(backup(fixture().state))).rejects.toThrow(
+      'Reconnect',
+    );
+  });
+  it('explains a backup that is too large before sending it', async () => {
+    const sent: string[] = [];
+    const { client } = await space((path) => {
+      sent.push(path);
+      return undefined;
+    });
+    await client.load();
+    const { state } = fixture();
+    const medicine = state.medicines[0]!;
+    state.medicines.push(
+      ...Array.from({ length: 300 }, () => ({
+        ...medicine,
+        id: randomUUID(),
+        notes: 'x'.repeat(4000),
+      })),
+    );
+    await expect(client.restore(backup(state))).rejects.toThrow('too large');
+    expect(sent).not.toContain('/api/import');
+  });
+  it('notes the last export with the downloaded copy', async () => {
+    const { client } = await space();
+    await client.load();
+    expect((await client.backupLog()).exportedAt).toBeNull();
+    await client.noteExport();
+    expect((await client.backupLog()).exportedAt).not.toBeNull();
+    await client.load();
+    expect((await client.backupLog()).exportedAt).not.toBeNull();
+  });
 });

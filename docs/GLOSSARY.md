@@ -37,7 +37,7 @@ Use these terms in `src/i18n/zh-CN`. Agree on a new term here before you use it 
 | skipped                         | 已跳过                 | the person chose not to                         |
 | missed                          | 漏用                   | the person forgot                               |
 | correct a dose, corrected       | 更正用药记录、已作废   | not 已更正, which reads as a valid entry        |
-| pause, resume                   | 暂停、继续             | 恢复 is kept for recovery                       |
+| pause, resume                   | 暂停、继续             | 恢复 is kept for recovery and backups           |
 | complete, discontinue (a plan)  | 完成计划、停用         | 完成 alone reads as today's dose being done     |
 | episode                         | 病程                   |                                                 |
 | recovered                       | 已恢复                 | not 痊愈 or 治愈                                |
@@ -55,7 +55,10 @@ Use these terms in `src/i18n/zh-CN`. Agree on a new term here before you use it 
 | OTC, prescription               | 非处方药、处方药       |                                                 |
 | advisor (navigation)            | 自查                   | not 顾问: it checks records and gives no advice |
 | things to review                | 需要留意               |                                                 |
-| archive, restore                | 归档、取消归档         |                                                 |
+| backup, backup file             | 备份、备份文件         |                                                 |
+| restore from backup, undo it    | 从备份恢复、撤销恢复   | records only; an episode is 已恢复              |
+| replace all records             | 替换全部记录           | not 合并: nothing is merged                     |
+| archive, restore (a medicine)   | 归档、取消归档         |                                                 |
 | discard a batch                 | 丢弃批次               |                                                 |
 | adjust stock                    | 调整库存               |                                                 |
 | connected space                 | 在线空间               | on this device: 本机                            |
