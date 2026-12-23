@@ -3,7 +3,7 @@ import * as Sharing from 'expo-sharing';
 
 export async function saveExport(
   filename: string,
-  content: string,
+  content: string | Uint8Array<ArrayBuffer>,
   mime: string,
 ): Promise<void> {
   if (!(await Sharing.isAvailableAsync()))

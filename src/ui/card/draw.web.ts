@@ -1,0 +1,382 @@
+import {
+  cardText,
+  hasUnverified,
+  type CardMedicine,
+  type MedicationCard,
+} from '../../application/medication-card';
+import type { PdfPage } from '../../application/image-pdf';
+import { fonts } from '../theme';
+
+// Phone proportions, in CSS pixels and PDF points.
+const WIDTH = 390;
+const HEIGHT = 844;
+const MARGIN = 24;
+const FOOTER = 48;
+const SCALE = 3;
+const INNER = WIDTH - MARGIN * 2;
+const AMOUNT_WIDTH = 116;
+
+// The card always uses the light palette, so it reads and prints the same.
+const ink = '#203B31';
+const muted = '#5B6861';
+const line = '#E2E7DE';
+const accent = '#315D4A';
+const soft = '#EAF0E4';
+const warning = '#865326';
+
+interface Block {
+  height: number;
+  draw(y: number): void;
+  /** Draw a line above when the block before it on the page is a row too. */
+  row?: boolean;
+  /** Never leave this block as the last one on a page. */
+  keepWithNext?: boolean;
+  /** Only separates its neighbors, so a page break replaces it. */
+  gap?: boolean;
+  /** Headings to repeat when a page starts with this block. */
+  repeat?: Block[];
+}
+
+export async function drawCard(card: MedicationCard): Promise<PdfPage[]> {
+  // A missing font falls back to a system one, as in the rest of the app.
+  await Promise.allSettled(
+    Object.values(fonts).map((family) =>
+      document.fonts.load(`16px "${family}"`),
+    ),
+  );
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('The card could not be drawn.');
+  const pages = paginate(layout(card, context));
+  const drawn: PdfPage[] = [];
+  for (const [index, blocks] of pages.entries()) {
+    const content = blocks.reduce((sum, block) => sum + block.height, 0);
+    const height = Math.max(
+      index < pages.length - 1 ? HEIGHT : 0,
+      Math.ceil(content + MARGIN + FOOTER),
+    );
+    canvas.width = WIDTH * SCALE;
+    canvas.height = height * SCALE;
+    context.scale(SCALE, SCALE);
+    context.fillStyle = '#FFFFFF';
+    context.fillRect(0, 0, WIDTH, height);
+    let y = MARGIN;
+    for (const [position, block] of blocks.entries()) {
+      if (block.row && blocks[position - 1]?.row) {
+        context.fillStyle = line;
+        context.fillRect(MARGIN, y, INNER, 1);
+      }
+      block.draw(y);
+      y += block.height;
+    }
+    const footer = textBlock(
+      context,
+      [
+        cardText.title,
+        `made ${card.madeOn}`,
+        ...(pages.length > 1 ? [`page ${index + 1} of ${pages.length}`] : []),
+      ].join(' · '),
+      { size: 11, color: muted },
+    );
+    footer.draw(height - 30);
+    drawn.push({
+      jpeg: await toJpeg(canvas),
+      pixelWidth: canvas.width,
+      pixelHeight: canvas.height,
+      width: WIDTH,
+      height,
+    });
+  }
+  return drawn;
+}
+
+function paginate(blocks: Block[]): Block[][] {
+  const pages: Block[][] = [[]];
+  let y = MARGIN;
+  for (let index = 0; index < blocks.length;) {
+    let end = index;
+    while (blocks[end]!.keepWithNext && end < blocks.length - 1) end++;
+    const group = blocks.slice(index, end + 1);
+    const height = group.reduce((sum, block) => sum + block.height, 0);
+    if (y + height > HEIGHT - FOOTER && pages.at(-1)!.length) {
+      if (group[0]!.gap) {
+        index = end + 1;
+        continue;
+      }
+      const repeated = group[0]!.repeat ?? [];
+      pages.push([...repeated]);
+      y = MARGIN + repeated.reduce((sum, block) => sum + block.height, 0);
+    }
+    // A group taller than a page makes its page longer instead of losing text.
+    pages.at(-1)!.push(...group);
+    y += height;
+    index = end + 1;
+  }
+  return pages;
+}
+
+function layout(
+  card: MedicationCard,
+  context: CanvasRenderingContext2D,
+): Block[] {
+  const text = (value: string, style: TextStyle) =>
+    textBlock(context, value, style);
+  const blocks: Block[] = [
+    text(cardText.title, { size: 30, font: fonts.display, after: 6 }),
+  ];
+  if (card.sample)
+    blocks.push(
+      text(cardText.sample, {
+        size: 13,
+        font: fonts.bold,
+        color: warning,
+        after: 4,
+      }),
+    );
+  blocks.push(
+    text(`Made ${card.madeOn}`, { size: 14, font: fonts.medium, after: 4 }),
+    text(cardText.source, { size: 13, color: muted, after: 4 }),
+  );
+  if (hasUnverified(card))
+    blocks.push(
+      text(cardText.unverified, { size: 13, color: muted, after: 4 }),
+    );
+  blocks.push(space(16));
+
+  if (card.taken) {
+    const heading = (title: string) =>
+      sectionHeading(context, title, card.taken!.period, true);
+    const repeated = heading(`${cardText.taken}, continued`);
+    blocks.push(heading(cardText.taken));
+    if (!card.taken.days.length)
+      blocks.push(text(cardText.noDoses, { size: 14, after: 12 }));
+    for (const day of card.taken.days) {
+      const date = {
+        ...text(day.date, {
+          size: 13,
+          font: fonts.bold,
+          color: accent,
+          before: 6,
+          after: 2,
+        }),
+        keepWithNext: true,
+        repeat: [repeated],
+      };
+      blocks.push(date);
+      day.doses.forEach((dose) =>
+        blocks.push({
+          ...row(context, dose, [{ value: dose.time, color: muted }]),
+          repeat: [repeated, date],
+        }),
+      );
+    }
+    blocks.push(space(20));
+  }
+
+  if (card.home) {
+    const heading = (title: string) =>
+      sectionHeading(context, title, cardText.homeDetail, false);
+    const repeated = heading(`${cardText.home}, continued`);
+    blocks.push(heading(cardText.home));
+    if (!card.home.length)
+      blocks.push(text(cardText.noStock, { size: 14, after: 12 }));
+    card.home.forEach((item) =>
+      blocks.push({
+        ...row(
+          context,
+          item,
+          item.warnings.map((value) => ({ value, color: warning })),
+        ),
+        repeat: [repeated],
+      }),
+    );
+  }
+  return blocks;
+}
+
+/** Taken uses a solid band and At home a pale one, so they never look alike. */
+function sectionHeading(
+  context: CanvasRenderingContext2D,
+  title: string,
+  detail: string,
+  solid: boolean,
+): Block {
+  const color = solid ? '#FFFFFF' : ink;
+  const width = INNER - 28;
+  const parts = [
+    textBlock(context, title, {
+      size: 18,
+      font: fonts.bold,
+      color,
+      width,
+      x: MARGIN + 14,
+    }),
+    textBlock(context, detail, { size: 13, color, width, x: MARGIN + 14 }),
+  ];
+  const band = parts.reduce((sum, part) => sum + part.height, 0) + 20;
+  return {
+    height: band + 8,
+    keepWithNext: true,
+    draw(y) {
+      context.fillStyle = solid ? accent : soft;
+      context.beginPath();
+      context.roundRect(MARGIN, y, INNER, band, 12);
+      context.fill();
+      parts[0]!.draw(y + 10);
+      parts[1]!.draw(y + 10 + parts[0]!.height);
+    },
+  };
+}
+
+function row(
+  context: CanvasRenderingContext2D,
+  medicine: CardMedicine,
+  details: { value: string; color: string }[],
+): Block {
+  const width = INNER - AMOUNT_WIDTH - 12;
+  const left = [
+    textBlock(context, medicine.name, {
+      size: 16,
+      font: fonts.medium,
+      width,
+      after: 1,
+    }),
+    ...(medicine.genericName
+      ? [
+          textBlock(context, medicine.genericName, {
+            size: 13,
+            width,
+            after: 1,
+          }),
+        ]
+      : []),
+    ...medicine.strengths.map((strength) =>
+      textBlock(context, strength, { size: 13, color: muted, width, after: 1 }),
+    ),
+    ...(medicine.checked
+      ? []
+      : [
+          textBlock(context, 'Unverified', { size: 13, color: warning, width }),
+        ]),
+  ];
+  const right = [
+    textBlock(context, medicine.amount, {
+      size: 16,
+      font: fonts.medium,
+      width: AMOUNT_WIDTH,
+      right: true,
+      after: 1,
+    }),
+    ...details.map((detail) =>
+      textBlock(context, detail.value, {
+        size: 13,
+        color: detail.color,
+        width: AMOUNT_WIDTH,
+        right: true,
+        after: 1,
+      }),
+    ),
+  ];
+  const total = (blocks: Block[]) =>
+    blocks.reduce((sum, block) => sum + block.height, 0);
+  return {
+    height: Math.max(total(left), total(right)) + 20,
+    row: true,
+    draw(y) {
+      for (const column of [left, right]) {
+        let position = y + 10;
+        for (const block of column) {
+          block.draw(position);
+          position += block.height;
+        }
+      }
+    },
+  };
+}
+
+interface TextStyle {
+  size: number;
+  font?: string;
+  color?: string;
+  width?: number;
+  x?: number;
+  right?: boolean;
+  before?: number;
+  after?: number;
+}
+
+function textBlock(
+  context: CanvasRenderingContext2D,
+  value: string,
+  style: TextStyle,
+): Block {
+  const { size, color = ink, width = INNER, x = MARGIN } = style;
+  const font = `${size}px "${style.font ?? fonts.regular}", sans-serif`;
+  const lineHeight = Math.round(size * 1.4);
+  context.font = font;
+  const lines = wrap(context, value, width);
+  return {
+    height:
+      lines.length * lineHeight + (style.before ?? 0) + (style.after ?? 0),
+    draw(y) {
+      context.font = font;
+      context.fillStyle = color;
+      context.textAlign = style.right ? 'right' : 'left';
+      context.textBaseline = 'middle';
+      lines.forEach((content, index) =>
+        context.fillText(
+          content,
+          style.right ? WIDTH - MARGIN : x,
+          y + (style.before ?? 0) + (index + 0.5) * lineHeight,
+        ),
+      );
+    },
+  };
+}
+
+function space(height: number): Block {
+  return { height, gap: true, draw() {} };
+}
+
+/** Breaks at spaces, between Chinese characters, and inside overlong words. */
+function wrap(
+  context: CanvasRenderingContext2D,
+  value: string,
+  width: number,
+): string[] {
+  const parts =
+    value.match(
+      /\s+|[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]|[^\s\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]+/gu,
+    ) ?? [];
+  const lines: string[] = [];
+  let current = '';
+  const fits = (candidate: string) =>
+    context.measureText(candidate.trimEnd()).width <= width;
+  for (const part of parts) {
+    if (fits(current + part)) {
+      current += part;
+      continue;
+    }
+    if (current.trim()) lines.push(current.trim());
+    current = '';
+    for (const character of part.trimStart()) {
+      if (current && !fits(current + character)) {
+        lines.push(current);
+        current = '';
+      }
+      current += character;
+    }
+  }
+  if (current.trim()) lines.push(current.trim());
+  return lines;
+}
+
+async function toJpeg(
+  canvas: HTMLCanvasElement,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, 'image/jpeg', 0.92),
+  );
+  if (!blob) throw new Error('The card could not be drawn.');
+  return new Uint8Array(await blob.arrayBuffer());
+}

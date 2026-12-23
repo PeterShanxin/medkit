@@ -40,7 +40,7 @@ const bridge = httpServerHandler({ port: 3000 });
 const dynamic =
   /^(?:\/api(?:\/|$)|\/connect(?:\/|$)|\/mcp(?:\/|$)|\/(?:authorize|token|revoke)(?:\/|$)|\/\.well-known(?:\/|$))/;
 const appRoute =
-  /^(?:\/|\/(?:cabinet|plans|history|advisor|settings|connections|integrations)\/?|\/medicine\/[^/]+)$/;
+  /^(?:\/|\/(?:cabinet|plans|history|advisor|settings|connections|integrations|card)\/?|\/medicine\/[^/]+)$/;
 
 export default {
   async fetch(request, env, ctx) {

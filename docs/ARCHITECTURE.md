@@ -10,6 +10,12 @@ Quantities use the medicine's explicit stock unit and at most three decimal plac
 
 Symptoms are observations, not diagnoses. Consultation records distinguish user-reported from clinician-confirmed diagnoses; these labels remain user-maintained. Recovery does not automatically stop a medication plan. A recurrence starts a new episode.
 
+## Medication card
+
+`src/application/medication-card.ts` selects what the clinic card shows. Only a dose recorded as taken and not corrected appears under Taken; stock appears only under At home. Archived medicines and empty stock are left out. Missing strength, expiry, or quantity and unchecked labels are named on the card. Allergies, episodes, and notes are not included.
+
+On the Web, the card is drawn on a canvas and each page is stored as an image in the PDF. Device fonts supply Chinese characters, so no large font is bundled and the preview is the exported page. Text in the PDF cannot be selected. Drawing and saving happen on the device and work offline. Native builds have no canvas and share the same content as text.
+
 ## Storage and offline behavior
 
 Both stores implement `RecordStore`. IndexedDB serializes read/write transactions on Web. Native SQLite uses an exclusive transaction and a single validated JSON aggregate. This keeps related changes atomic and allows the same application service on both platforms. The aggregate is intended for personal records, not a large clinical dataset.
