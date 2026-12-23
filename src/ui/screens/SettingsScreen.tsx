@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { View } from 'react-native';
 import { Download, Plus } from 'lucide-react-native';
 import { consultationSummary } from '../../application/queries';
@@ -133,6 +133,11 @@ export function SettingsScreen() {
               label="Consultation summary"
               kind="quiet"
               onPress={() => void exportData(true)}
+            />
+            <Button
+              label="Medication card"
+              kind="quiet"
+              onPress={() => router.push('/card')}
             />
           </View>
         </Panel>

@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useState } from 'react';
+import { router } from 'expo-router';
+import { ArrowLeft, Download } from 'lucide-react-native';
+import { Image, Platform, View } from 'react-native';
+import { imagePdf, type PdfPage } from '../../application/image-pdf';
+import {
+  cardText,
+  medicationCard,
+  medicationCardText,
+  type MedicationCard,
+} from '../../application/medication-card';
+import { localDate } from '../../domain/model';
+import { saveExport } from '../../storage/export-file';
+import { drawCard } from '../card/draw';
+import { Button, Choice, Copy, Notice, Panel, Toggle } from '../components';
+import { PageHeading } from '../Shell';
+import { useRecords } from '../store';
+import { useTheme } from '../theme';
+
+const periods = [7, 30, 90].map((days) => ({
+  value: String(days),
+  label: `Last ${days} days`,
+}));
+
+interface DrawnCard {
+  card: MedicationCard;
+  pages: PdfPage[];
+  urls: string[];
+}
+
+export function CardScreen() {
+  const { state } = useRecords();
+  const t = useTheme();
+  const [taken, setTaken] = useState(true);
+  const [home, setHome] = useState(true);
+  const [days, setDays] = useState('30');
+  const [drawn, setDrawn] = useState<DrawnCard | null>(null);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  // Connected mode reloads the same records every few seconds. Rebuild the card
+  // only when a record or an option changes, so the preview stays still.
+  const records =
+    state &&
+    JSON.stringify([
+      state.medicines,
+      state.batches,
+      state.doses,
+      state.dataset,
+    ]);
+  const card = useMemo(
+    () =>
+      state ? medicationCard(state, { taken, home, days: Number(days) }) : null,
+    [records, taken, home, days],
+  );
+
+  useEffect(() => {
+    if (!card) return;
+    let active = true;
+    setMessage('');
+    setError('');
+    void drawCard(card)
+      .then((pages) => {
+        if (!active) return;
+        setDrawn({
+          card,
+          pages,
+          urls: pages.map((page) =>
+            URL.createObjectURL(new Blob([page.jpeg], { type: 'image/jpeg' })),
+          ),
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setDrawn(null);
+        setError(
+          'The card could not be drawn. Your records have not changed. Reopen this page to try again.',
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [card]);
+  useEffect(
+    () => () => drawn?.urls.forEach((url) => URL.revokeObjectURL(url)),
+    [drawn],
+  );
+
+  if (!card) return null;
+  const empty = !taken && !home;
+  // The last preview stays visible while a changed card is drawn, but only a
+  // card that matches the current choices can be saved.
+  const pages = drawn?.card === card ? drawn.pages : null;
+  const save = async () => {
+    if (!pages) return;
+    const name = `medkit-medication-card-${localDate()}`;
+    try {
+      setError('');
+      if (pages.length)
+        await saveExport(
+          `${name}.pdf`,
+          imagePdf(pages, cardText.title),
+          'application/pdf',
+        );
+      else
+        await saveExport(`${name}.txt`, medicationCardText(card), 'text/plain');
+      setMessage('The card was handed to your device. Keep copies private.');
+    } catch {
+      setError(
+        'The card could not be saved. Your records have not changed. Try again.',
+      );
+    }
+  };
+  return (
+    <>
+      <View style={{ marginBottom: 18 }}>
+        <Button
+          label="Today"
+          icon={ArrowLeft}
+          kind="quiet"
+          small
+          onPress={() => router.push('/')}
+        />
+      </View>
+      <PageHeading
+        title="Medication card"
+        description="What you took and what is at home, ready to show at a clinic."
+      />
+      <View
+        style={{
+          flexDirection: t.wide ? 'row' : 'column',
+          alignItems: t.wide ? 'flex-start' : 'stretch',
+          gap: 28,
+        }}
+      >
+        <View style={{ gap: 16, width: t.wide ? 340 : undefined }}>
+          <Panel>
+            <View style={{ gap: 12 }}>
+              <Toggle label="Doses taken" value={taken} onChange={setTaken} />
+              {taken && (
+                <Choice
+                  label="Period"
+                  value={days}
+                  options={periods}
+                  onChange={setDays}
+                />
+              )}
+            </View>
+            <View
+              style={{
+                height: 1,
+                backgroundColor: t.line,
+                marginVertical: 14,
+              }}
+            />
+            <Toggle label="Medicines at home" value={home} onChange={setHome} />
+            <View style={{ marginTop: 20 }}>
+              <Button
+                label={Platform.OS === 'web' ? 'Save as PDF' : 'Share card'}
+                icon={Download}
+                disabled={empty || !pages}
+                onPress={() => void save()}
+              />
+            </View>
+          </Panel>
+          {error && <Notice danger>{error}</Notice>}
+          {message && <Notice>{message}</Notice>}
+        </View>
+        <View
+          style={{
+            flex: t.wide ? 1 : undefined,
+            alignItems: t.wide ? 'flex-start' : 'center',
+          }}
+        >
+          {empty ? (
+            <Copy muted>Choose at least one section to show.</Copy>
+          ) : Platform.OS === 'web' ? (
+            <View
+              accessibilityRole="image"
+              accessibilityLabel={medicationCardText(card)}
+              style={{ width: '100%', maxWidth: 420, gap: 16 }}
+            >
+              {drawn?.urls.map((uri, index) => (
+                <Image
+                  key={uri}
+                  accessible={false}
+                  source={{ uri }}
+                  style={{
+                    width: '100%',
+                    aspectRatio:
+                      drawn.pages[index]!.width / drawn.pages[index]!.height,
+                    borderRadius: 16,
+                    borderWidth: 1,
+                    borderColor: t.line,
+                  }}
+                />
+              ))}
+            </View>
+          ) : (
+            <Panel>
+              <Copy selectable>{medicationCardText(card)}</Copy>
+            </Panel>
+          )}
+        </View>
+      </View>
+    </>
+  );
+}

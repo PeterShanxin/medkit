@@ -1,6 +1,6 @@
 export async function saveExport(
   filename: string,
-  content: string,
+  content: string | Uint8Array<ArrayBuffer>,
   mime: string,
 ): Promise<void> {
   const url = URL.createObjectURL(new Blob([content], { type: mime }));

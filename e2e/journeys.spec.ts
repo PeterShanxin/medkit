@@ -271,3 +271,77 @@ test('sample data, advisor abstention, themes, and responsive routes', async ({
   ).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('medication card separates doses taken from stock at home and saves a PDF', async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await addMedicine(page);
+  await page.getByRole('link', { name: 'Cabinet', exact: true }).click();
+  await page.getByRole('button', { name: 'Add medicine', exact: true }).click();
+  await page.getByLabel('Medicine name', { exact: true }).fill('Unused syrup');
+  await page.getByLabel('Ingredient 1', { exact: true }).fill('Example syrup');
+  await page.getByLabel('Quantity (tablet)', { exact: true }).fill('6');
+  await page
+    .getByRole('button', { name: 'Add to cabinet', exact: true })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Open Unused syrup', exact: true }),
+  ).toBeVisible();
+  await openMedicine(page);
+  await page
+    .getByRole('button', { name: 'Record a dose', exact: true })
+    .click();
+  await page.getByLabel('Amount (tablet)', { exact: true }).fill('1');
+  await page
+    .getByRole('button', { name: 'Confirm dose taken', exact: true })
+    .click();
+  await expect(
+    page.getByText('19 tablet', { exact: true }).last(),
+  ).toBeVisible();
+
+  await page.getByRole('link', { name: 'Today', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Medication card', exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/card$/);
+  const card = page.getByRole('img', { name: /^Medication card/ });
+  const sections = async () =>
+    (await card.getAttribute('aria-label'))!.split('AT HOME');
+  const [taken, home] = await sections();
+  expect(taken).toContain('Example tablets (示例药品)');
+  expect(taken).not.toContain('Unused syrup');
+  expect(home).toMatch(
+    /Unused syrup · Example syrup, strength not recorded \(unverified\) · 6 tablets · Expiry not recorded/,
+  );
+  const save = page.getByRole('button', { name: 'Save as PDF', exact: true });
+  await expect(save).toBeEnabled();
+  await page.screenshot({
+    path: testInfo.outputPath('medication-card.png'),
+    fullPage: true,
+  });
+  const downloaded = page.waitForEvent('download');
+  await save.click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toMatch(
+    /^medkit-medication-card-\d{4}-\d{2}-\d{2}\.pdf$/,
+  );
+  const pdf = (await readFile((await file.path())!)).toString('latin1');
+  expect(pdf.startsWith('%PDF-1.4')).toBe(true);
+  expect(pdf).toContain('/Filter /DCTDecode');
+
+  await page.getByRole('checkbox', { name: 'Doses taken' }).click();
+  await expect(card).not.toHaveAttribute('aria-label', /TAKEN/);
+  await page.getByRole('checkbox', { name: 'Medicines at home' }).click();
+  await expect(
+    page.getByText('Choose at least one section to show.'),
+  ).toBeVisible();
+  await expect(save).toBeDisabled();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  expect(errors).toEqual([]);
+});
