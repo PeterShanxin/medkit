@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { z } from 'zod';
 import {
   proposalInputSchema,
@@ -7,12 +8,31 @@ import {
   type Review,
 } from '../../src/application/connected/contracts';
 import { idSchema } from '../../src/domain/model';
+import { UserError } from '../../src/i18n';
 
 export interface AuthorizedWriter {
   prepare(input: ProposalInput): Promise<Review>;
   save(input: ProposalInput): Promise<Review>;
   status(id: string): Promise<Review>;
   reviewUrl: string;
+}
+/** Says only what is known: an assistant that is wrongly told "not saved" can record a dose twice. */
+function writeFailure(error: unknown, action: 'prepared' | 'saved') {
+  let text = `MedKit could not confirm the result. The change may already be ${action}. Retry with the same requestId and identical input.`;
+  if (
+    error instanceof UserError &&
+    'key' in error.detail &&
+    error.detail.key === 'error.requestIdDifferent'
+  )
+    text =
+      'This request ID belongs to an earlier change with different details, and that change may already be saved. This call saved nothing. Read the current records before you try again. Use a new request ID only for a different change.';
+  else if (
+    error instanceof UserError ||
+    error instanceof z.ZodError ||
+    error instanceof OAuthError
+  )
+    text = `The change could not be ${action}. Check permissions and record details. This call saved nothing.`;
+  return { isError: true, content: [{ type: 'text' as const, text }] };
 }
 export function registerWriteTools(
   server: McpServer,
@@ -51,16 +71,8 @@ export function registerWriteTools(
     async (input) => {
       try {
         return result(await writer.prepare(input));
-      } catch {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: 'The change could not be prepared. Check permissions and record details. No medical record was saved.',
-            },
-          ],
-        };
+      } catch (error) {
+        return writeFailure(error, 'prepared');
       }
     },
   );
@@ -81,16 +93,8 @@ export function registerWriteTools(
     async (input) => {
       try {
         return result(await writer.save(input));
-      } catch {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text' as const,
-              text: 'The change could not be saved. Check permissions and record details. No medical record was saved.',
-            },
-          ],
-        };
+      } catch (error) {
+        return writeFailure(error, 'saved');
       }
     },
   );

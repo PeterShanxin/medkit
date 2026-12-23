@@ -516,7 +516,13 @@ export function createServerApp(options: ServerOptions) {
         reviewUrl: new URL('/connections', base).href,
         prepare: (input: Parameters<Records['propose']>[3]) =>
           authorized([...connectionScopes], 'change.prepare', (grant) =>
-            records.propose(grant.subject, grant.id, grant.clientName, input),
+            records.propose(
+              grant.subject,
+              grant.id,
+              grant.clientName,
+              input,
+              grant.clientId,
+            ),
           ),
         save: (input: Parameters<Records['save']>[2]) =>
           authorized([...connectionScopes], 'change.save', (grant) =>
@@ -524,7 +530,7 @@ export function createServerApp(options: ServerOptions) {
           ),
         status: (id: string) =>
           authorized([...connectionScopes], 'change.status', (grant) =>
-            records.get(grant.subject, grant.id, id),
+            records.get(grant.subject, grant.id, id, grant.clientId),
           ),
       };
       const server = createMcpServer(

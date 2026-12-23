@@ -1162,4 +1162,199 @@ describe('direct saves confirmed in the assistant chat', () => {
     expect(state.doses[0]!.voidedAt).not.toBeNull();
     expect(state.batches[1]).toMatchObject({ discarded: true, quantity: 3 });
   });
+  it('keeps a count made after a dose when that dose is undone', async () => {
+    const s = await setup();
+    const grant = { id: randomUUID(), clientName: 'Test', directWrite: true };
+    const saveDose = () => s.records.save(s.a.subject, grant, s.input());
+    const count = async (quantity: number) =>
+      s.records.execute(s.a.subject, {
+        operationId: randomUUID(),
+        version: (await s.db.records(s.a.subject)).version,
+        commands: [
+          {
+            type: 'batch.adjust',
+            id: s.f.batchId,
+            quantity,
+            reason: 'Counted stock',
+          },
+        ],
+      });
+    const stock = async () =>
+      (await s.db.records(s.a.subject)).state.batches[0]!.quantity;
+    const before = await saveDose();
+    await count(10);
+    const after = await saveDose();
+    await s.records.undo(s.a.subject, after.id);
+    expect(await stock()).toBe(10);
+    await s.records.undo(s.a.subject, before.id);
+    expect(await stock()).toBe(10);
+    const { doses } = (await s.db.records(s.a.subject)).state;
+    expect(doses.map((d) => [!!d.voidedAt, d.stockReturned])).toEqual([
+      [true, false],
+      [true, true],
+    ]);
+
+    // An adjustment that was itself undone is not a count.
+    const dose = await saveDose();
+    const mistake = await s.records.save(s.a.subject, grant, {
+      ...s.input(),
+      change: {
+        kind: 'adjust_stock',
+        batchId: s.f.batchId,
+        quantity: 90,
+        reason: 'Mistyped',
+      },
+    });
+    await s.records.undo(s.a.subject, mistake.id);
+    await s.records.undo(s.a.subject, dose.id);
+    expect(await stock()).toBe(10);
+  });
+  it('returns the saved change when the same client retries after reconnecting', async () => {
+    const s = await setup([
+      {
+        client_id: 'other-client',
+        client_name: 'Other client',
+        redirect_uris: ['http://127.0.0.1/other'],
+      },
+    ]);
+    const input = s.input();
+    const save = async (client: Awaited<ReturnType<typeof s.client>>) =>
+      (await client.callTool({ name: 'save_record_change', arguments: input }))
+        .structuredContent as Saved;
+    const first = await save(await s.client((await s.tokens()).access_token));
+    const reconnected = await s.client((await s.tokens()).access_token);
+    expect(await save(reconnected)).toEqual(first);
+    expect(
+      (
+        await reconnected.callTool({
+          name: 'get_record_change_status',
+          arguments: { id: first.review.id },
+        })
+      ).structuredContent,
+    ).toEqual(first);
+    expect((await s.db.records(s.a.subject)).state.doses).toHaveLength(1);
+
+    const grant = (clientId: string) => ({
+      id: randomUUID(),
+      clientId,
+      clientName: 'Test',
+      directWrite: true,
+    });
+    // Another client has its own request IDs, and cannot read this change.
+    const other = grant('other-client');
+    await expect(
+      s.records.get(s.a.subject, other.id, first.review.id, other.clientId),
+    ).rejects.toThrow('unavailable');
+    expect((await s.records.save(s.a.subject, other, input)).id).not.toBe(
+      first.review.id,
+    );
+    // A saved change wins over this connection's own unsaved request.
+    const shared = s.input();
+    const [one, two] = [grant('test-client'), grant('test-client')];
+    const prepare = (g: typeof one) =>
+      s.records.propose(s.a.subject, g.id, g.clientName, shared, g.clientId);
+    const approved = await prepare(one);
+    await prepare(two);
+    await s.records.decide(s.a.subject, approved.id, true, () => {});
+    expect(await prepare(two)).toMatchObject({
+      id: approved.id,
+      status: 'applied',
+    });
+    // A request that was never saved does not carry over to a new connection.
+    const draft = s.input();
+    const old = grant('test-client');
+    const pending = await s.records.propose(
+      s.a.subject,
+      old.id,
+      old.clientName,
+      draft,
+      old.clientId,
+    );
+    await s.records.cancelGrant(s.a.subject, old.id);
+    const next = grant('test-client');
+    expect(
+      await s.records.propose(
+        s.a.subject,
+        next.id,
+        next.clientName,
+        draft,
+        next.clientId,
+      ),
+    ).toMatchObject({
+      status: 'pending',
+      id: expect.not.stringMatching(pending.id),
+    });
+  });
+  it('tells assistants which writes are immediate, and never denies a saved change', async () => {
+    const s = await setup();
+    const client = await s.client((await s.tokens()).access_token);
+    expect(client.getInstructions()).toContain(
+      'save_record_change can save immediately',
+    );
+    const input = s.input();
+    const call = async (name: string, change: object) => {
+      const result = await client.callTool({
+        name,
+        arguments: { ...input, ...change },
+      });
+      return JSON.stringify(result.content);
+    };
+    await call('save_record_change', {});
+    for (const name of ['save_record_change', 'prepare_record_change']) {
+      const text = await call(name, { userStatement: 'Reworded' });
+      expect(text).toContain('may already be saved');
+      expect(text).toContain('This call saved nothing');
+    }
+    expect(
+      await call('save_record_change', {
+        requestId: randomUUID(),
+        change: { kind: 'resolve_episode', episodeId: randomUUID(), at: now },
+      }),
+    ).toContain('The change could not be saved.');
+    // A lost connection after the commit leaves the result unknown.
+    const save = vi
+      .spyOn(s.records, 'save')
+      .mockRejectedValueOnce(new Error('Network connection lost'));
+    expect(await call('save_record_change', {})).toContain(
+      'could not confirm the result',
+    );
+    save.mockRestore();
+    expect((await s.db.records(s.a.subject)).state.doses).toHaveLength(1);
+  });
+  it('keeps the classification reading when the notes are very long, and shows the notes it stores', () => {
+    const change: ProposalInput['change'] = {
+      kind: 'add_medicine',
+      medicine: {
+        ...medicineInput,
+        classification: 'prescription',
+        classificationSource: 'Box says Rx only' + '!'.repeat(3900),
+        notes: '💊'.repeat(2000),
+      },
+      batch: {
+        quantity: 1,
+        expiresOn: null,
+        acquiredOn: null,
+        location: '',
+        lowStockAt: 0,
+      },
+    };
+    const [command] = changeCommands(change, randomUUID);
+    if (command?.type !== 'medicine.save')
+      throw new Error('Unexpected command');
+    const { notes } = command.data;
+    expect(notes.length).toBeLessThanOrEqual(4000);
+    expect(notes.isWellFormed()).toBe(true);
+    const [kept, reading] = notes.split('\n');
+    expect(kept!.length).toBeGreaterThan(3000);
+    expect(reading).toContain('Box says Rx only');
+    const { details } = describeChange(
+      change,
+      emptyState(randomUUID()),
+      english,
+    );
+    const shown = (label: string) =>
+      details.find((d) => d.label === label)?.value;
+    expect(shown('Notes')).toBe(kept);
+    expect(details.map((d) => d.value)).toContain(reading);
+  });
 });
