@@ -55,10 +55,10 @@ export function searchMedicines(
   );
 }
 
-export function cabinetRecords(state: State, query = '') {
+export function cabinetRecords(state: State, query = '', today = localDate()) {
   return searchMedicines(state, query).map((medicine) => ({
     ...medicine,
-    inventory: medicineStock(state, medicine.id),
+    inventory: medicineStock(state, medicine.id, today),
     batches: state.batches.filter(
       (batch) => batch.medicineId === medicine.id && !batch.discarded,
     ),
@@ -262,18 +262,19 @@ export function medicationContext(
   state: State,
   i18n: Localizer,
   now = new Date().toISOString(),
+  today = localDate(now),
 ) {
   const cutoff = Date.parse(now) - 7 * 24 * 60 * 60 * 1000;
   return {
     asOf: now,
     dataset: state.dataset,
     safetyContext: state.profile,
-    activePlans: activeMedications(state, localDate(now)),
+    activePlans: activeMedications(state, today),
     recentDoses: recentDoses(state, state.doses.length).filter(
       (dose) => Date.parse(dose.at) >= cutoff,
     ),
     activeEpisodes: state.episodes.filter((episode) => !episode.resolvedAt),
-    alerts: inventoryAlerts(state, i18n, localDate(now)),
+    alerts: inventoryAlerts(state, i18n, today),
     limitations: [
       i18n.tr('records.limitIncomplete'),
       i18n.tr('records.limitPlan'),

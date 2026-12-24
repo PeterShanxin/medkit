@@ -14,11 +14,103 @@ import {
   assessRecords,
   duplicateIngredients,
 } from '../src/application/advisor';
+import { describeChange } from '../src/application/connected/changes';
 import { english } from '../src/i18n';
 import { createDemo } from '../src/application/demo';
 import { fixture, medicineInput, mutate, now } from './fixtures';
 
 describe('inventory and consumption', () => {
+  it('takes the last of a batch when the amount carries a rounding error', () => {
+    const { state, batchId, dose } = fixture();
+    // 0.1 + 0.2 is 0.30000000000000004.
+    const counted = mutate(state, {
+      type: 'batch.adjust',
+      id: batchId,
+      quantity: 0.1 + 0.2,
+      reason: 'Counted',
+    });
+    expect(counted.batches[0]!.quantity).toBe(0.3);
+    expect(counted.audit.at(-1)!.quantityAfter).toBe(0.3);
+    const taken = mutate(counted, dose(0.1 + 0.2));
+    expect(taken.batches[0]!.quantity).toBe(0);
+    expect(taken.doses[0]!.amount).toBe(0.3);
+  });
+  it('takes the last of a batch that was stored with a rounding error', () => {
+    const { state, dose } = fixture();
+    state.batches[0]!.quantity = 0.7999999999999999;
+    const taken = mutate(state, dose(0.8));
+    expect(taken.batches[0]!.quantity).toBe(0);
+  });
+  it('warns about low stock when the threshold carries a rounding error', () => {
+    const { state, medicineId, batchId } = fixture();
+    // 0.1 + 0.7 is 0.7999999999999999.
+    const details = {
+      expiresOn: null,
+      acquiredOn: null,
+      location: '',
+      lowStockAt: 0.1 + 0.7,
+    };
+    const added = mutate(state, {
+      type: 'batch.add',
+      id: randomUUID(),
+      data: { ...details, medicineId, quantity: 0.8 },
+    });
+    const updated = mutate(added, {
+      type: 'batch.update',
+      id: batchId,
+      data: details,
+    });
+    expect(updated.batches.map((batch) => batch.lowStockAt)).toEqual([
+      0.8, 0.8,
+    ]);
+    expect(
+      inventoryAlerts(updated, english, '2026-11-09').filter(
+        (alert) => alert.kind === 'low-stock',
+      ),
+    ).toHaveLength(1);
+  });
+  it('shows the owner the same rounded amounts that it saves', () => {
+    const { state, batchId, dose } = fixture();
+    state.batches[0]!.quantity = 0.7999999999999999;
+    const amounts = [
+      describeChange(
+        {
+          kind: 'adjust_stock',
+          batchId,
+          quantity: 0.1 + 0.2,
+          reason: 'Counted',
+        },
+        state,
+        english,
+      ),
+      describeChange(
+        { kind: 'record_dose', dose: dose(0.1 + 0.2).data },
+        state,
+        english,
+      ),
+      describeChange(
+        {
+          kind: 'add_batch',
+          batch: {
+            medicineId: state.medicines[0]!.id,
+            quantity: 0.1 + 0.2,
+            expiresOn: null,
+            acquiredOn: null,
+            location: '',
+            lowStockAt: 0.1 + 0.2,
+          },
+        },
+        state,
+        english,
+      ),
+    ];
+    expect(JSON.stringify(amounts)).toContain('0.3 tablet');
+    expect(JSON.stringify(amounts)).not.toMatch(/\d\.\d{4}/);
+  });
+  it('refuses a dose that is too small to change the stock', () => {
+    const { state, dose } = fixture();
+    expect(() => mutate(state, dose(1e-9))).toThrow('greater than zero');
+  });
   it('creates a searchable medicine with Chinese aliases and independent batches', () => {
     const { state, medicineId } = fixture();
     const next = mutate(state, {

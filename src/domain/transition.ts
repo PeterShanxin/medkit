@@ -8,7 +8,7 @@ import type { ErrorKey } from '../i18n';
 import { validateState } from './invariants';
 import {
   idSchema,
-  localDate,
+  latestDate,
   roundQuantity,
   snapshot,
   timestampSchema,
@@ -51,12 +51,25 @@ function checkEpisode(state: State, id: string | null, at?: string) {
     throw new DomainError('error.eventAfterRecovery');
 }
 
+/**
+ * Sums such as 0.1 + 0.2 arrive with a tiny error, which could refuse the last dose of a
+ * batch. An amount that rounds to zero would record a dose without a stock change.
+ */
+function exactAmount(value: number): number {
+  const amount = roundQuantity(value);
+  if (!amount) throw new DomainError('error.amountPositive');
+  return amount;
+}
+
 function recordDose(
   state: State,
   command: Extract<Command, { type: 'dose.record' }>,
   now: string,
 ) {
-  const data = command.data;
+  const data = {
+    ...command.data,
+    amount: exactAmount(command.data.amount),
+  };
   const medicine = availableMedicine(state, data.medicineId);
   checkTime(data.at, now);
   checkEpisode(state, data.episodeId, data.at);
@@ -83,9 +96,9 @@ function recordDose(
       throw new DomainError('error.batchOtherMedicine');
     if (data.deductStock) {
       if (batch.discarded) throw new DomainError('error.batchDiscarded');
-      if (batch.quantity < data.amount)
-        throw new DomainError('error.batchInsufficient');
-      batch.quantity = roundQuantity(batch.quantity - data.amount);
+      const left = roundQuantity(batch.quantity - data.amount);
+      if (left < 0) throw new DomainError('error.batchInsufficient');
+      batch.quantity = left;
     }
   } else if (data.deductStock) throw new DomainError('error.chooseBatch');
   state.doses.push({
@@ -136,10 +149,12 @@ function apply(state: State, command: Command, now: string) {
     }
     case 'batch.add':
       availableMedicine(state, command.data.medicineId);
-      if (command.data.acquiredOn && command.data.acquiredOn > localDate(now))
+      if (command.data.acquiredOn && command.data.acquiredOn > latestDate(now))
         throw new DomainError('error.acquiredInFuture');
       state.batches.push({
         ...command.data,
+        quantity: roundQuantity(command.data.quantity),
+        lowStockAt: roundQuantity(command.data.lowStockAt),
         id: command.id,
         discarded: false,
         createdAt: now,
@@ -148,15 +163,17 @@ function apply(state: State, command: Command, now: string) {
     case 'batch.update': {
       const batch = find(state.batches, command.id, 'error.batchGone');
       if (batch.discarded) throw new DomainError('error.editDiscardedBatch');
-      if (command.data.acquiredOn && command.data.acquiredOn > localDate(now))
+      if (command.data.acquiredOn && command.data.acquiredOn > latestDate(now))
         throw new DomainError('error.acquiredInFuture');
-      Object.assign(batch, command.data);
+      Object.assign(batch, command.data, {
+        lowStockAt: roundQuantity(command.data.lowStockAt),
+      });
       return;
     }
     case 'batch.adjust': {
       const batch = find(state.batches, command.id, 'error.batchGone');
       if (batch.discarded) throw new DomainError('error.adjustDiscardedBatch');
-      batch.quantity = command.quantity;
+      batch.quantity = roundQuantity(command.quantity);
       return;
     }
     case 'batch.discard':
@@ -169,6 +186,7 @@ function apply(state: State, command: Command, now: string) {
       checkEpisode(state, command.data.episodeId);
       state.regimens.push({
         ...command.data,
+        amount: exactAmount(command.data.amount),
         id: command.id,
         medicine: snapshot(medicine),
         status: 'active',
@@ -277,7 +295,7 @@ export function transition(
         ? {
             reason: command.reason,
             quantityBefore: before,
-            quantityAfter: command.quantity,
+            quantityAfter: roundQuantity(command.quantity),
           }
         : {}),
     });

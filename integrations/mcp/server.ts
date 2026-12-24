@@ -21,6 +21,7 @@ import {
 } from '../../src/domain/model';
 import { english } from '../../src/i18n';
 import { AccessDenied, type Scope } from './grants';
+import { dayFor, dayInput } from './day';
 import { registerWriteTools, type AuthorizedWriter } from './writes';
 
 export type AuthorizedReader = (
@@ -74,7 +75,11 @@ export function createMcpServer(
     scopes: Scope[],
     input: I,
     output: z.ZodType,
-    query: (state: State, args: z.infer<z.ZodObject<I>>) => unknown,
+    query: (
+      state: State,
+      args: z.infer<z.ZodObject<I>>,
+      today: () => string,
+    ) => unknown,
   ) {
     const outputSchema = z.object({
       snapshotAt: timestampSchema,
@@ -89,13 +94,21 @@ export function createMcpServer(
       async (args) => {
         try {
           const context = await read(scopes, name);
+          const day =
+            'timeZone' in input
+              ? dayFor((args as { timeZone?: string }).timeZone)
+              : null;
+          const limits = options?.live
+            ? 'Live connected records may be incomplete. Local-only phone records are not included. No output establishes medicine safety.'
+            : safety;
           const result = outputSchema.parse({
             snapshotAt: context.snapshotAt,
             readOnly: true,
-            data: query(context.state, args as z.infer<z.ZodObject<I>>),
-            limitations: options?.live
-              ? 'Live connected records may be incomplete. Local-only phone records are not included. No output establishes medicine safety.'
-              : safety,
+            data: query(context.state, args as z.infer<z.ZodObject<I>>, () => {
+              if (!day) throw new Error(`${name} takes no time zone.`);
+              return day.today;
+            }),
+            limitations: day ? `${day.note} ${limits}` : limits,
           });
           return {
             structuredContent: result,
@@ -123,25 +136,25 @@ export function createMcpServer(
     'list_medicines',
     'List non-archived medicines, stock totals, and undiscarded batches from the authorized snapshot. Within-expiry stock does not establish suitability. Ownership is not consumption.',
     ['cabinet:read'],
-    {},
+    dayInput,
     cabinetSchema,
-    (state) => cabinetRecords(state),
+    (state, _args, today) => cabinetRecords(state, '', today()),
   );
   register(
     'search_medicines',
     'Search medicine names, Chinese aliases, and recorded ingredients; return matching identities and inventory. This does not recommend a medicine.',
     ['cabinet:read'],
-    { query: z.string().trim().min(1).max(200) },
+    { query: z.string().trim().min(1).max(200), ...dayInput },
     cabinetSchema,
-    (state, args) => cabinetRecords(state, args.query),
+    (state, args, today) => cabinetRecords(state, args.query, today()),
   );
   register(
     'get_active_medications',
     'Read active plans as of today. Instructions are not confirmed dose events.',
     ['medication:read'],
-    {},
+    dayInput,
     z.array(regimenSchema),
-    (state) => activeMedications(state),
+    (state, _args, today) => activeMedications(state, today()),
   );
   register(
     'get_recent_doses',
@@ -181,7 +194,7 @@ export function createMcpServer(
     'get_inventory_alerts',
     'Read expired, low-stock, and unknown-expiry batches. These are record checks only.',
     ['cabinet:read'],
-    {},
+    dayInput,
     z.array(
       z.object({
         batchId: z.string(),
@@ -193,7 +206,7 @@ export function createMcpServer(
         detail: z.string(),
       }),
     ),
-    (state) => inventoryAlerts(state, english),
+    (state, _args, today) => inventoryAlerts(state, english, today()),
   );
   register(
     'check_duplicate_ingredients',
@@ -226,7 +239,7 @@ export function createMcpServer(
     'get_medication_context_summary',
     'Read safety context, current plans, seven days of doses, active episodes, and inventory alerts. Requires all read scopes.',
     ['cabinet:read', 'medication:read', 'history:read', 'safety:read'],
-    {},
+    dayInput,
     z.object({
       asOf: timestampSchema,
       dataset: z.enum(['personal', 'demo']),
@@ -253,7 +266,8 @@ export function createMcpServer(
       ),
       limitations: z.array(z.string()),
     }),
-    (state) => medicationContext(state, english),
+    (state, _args, today) =>
+      medicationContext(state, english, undefined, today()),
   );
   if (options) registerWriteTools(server, options.writer);
   return server;

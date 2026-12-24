@@ -11,6 +11,7 @@ import { Identity } from '../../integrations/server/identity';
 import { OAuth } from '../../integrations/server/oauth';
 import { Records } from '../../integrations/server/records';
 import { connectionScopes } from '../../src/application/connected/contracts';
+import { latestDate } from '../../src/domain/model';
 import { fixture, now } from '../fixtures';
 import { z } from 'zod';
 
@@ -424,6 +425,40 @@ it('runs OAuth and real SDK MCP prepare, concurrent owner confirmation, readback
       arguments: {},
     });
     expect(doses.isError).not.toBe(true);
+    // Kiritimati is 14 hours ahead, so for 14 hours of each day its date is tomorrow in UTC.
+    const started = latestDate(new Date().toISOString());
+    const medicines = await client.callTool({
+      name: 'list_medicines',
+      arguments: { timeZone: 'Pacific/Kiritimati' },
+    });
+    const batch = await client.callTool({
+      name: 'prepare_record_change',
+      arguments: {
+        requestId: randomUUID(),
+        userStatement: 'I bought eight tablets today.',
+        change: {
+          kind: 'add_batch',
+          batch: {
+            medicineId: f.medicineId,
+            quantity: 8,
+            expiresOn: null,
+            acquiredOn: started,
+            location: '',
+            lowStockAt: 0,
+          },
+        },
+      },
+    });
+    expect(batch.isError, JSON.stringify(batch)).not.toBe(true);
+    const dates = [started, latestDate(new Date().toISOString())];
+    expect(
+      dates.some((date) =>
+        JSON.stringify(medicines.structuredContent).includes(
+          `use ${date}, today in Pacific/Kiritimati`,
+        ),
+      ),
+      JSON.stringify(medicines),
+    ).toBe(true);
     const grants = (await (
       await request('/api/connections', undefined, { Cookie: cookie })
     ).json()) as { id: string }[];

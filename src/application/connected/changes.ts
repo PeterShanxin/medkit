@@ -127,7 +127,10 @@ export function describeChange(
   state: State,
   i18n: Localizer,
 ): Description {
-  const { tr, say, list, quantity } = i18n;
+  const { tr, say, list } = i18n;
+  // The owner sees the amount that MedKit saves.
+  const quantity = (amount: number, unit: Unit) =>
+    i18n.quantity(roundQuantity(amount), unit);
   const details: Description['details'] = [];
   const add = (label: Label, value: string | number | null | undefined) =>
     details.push({
@@ -157,7 +160,10 @@ export function describeChange(
       })
       .join(tr('review.ingredientSeparator')) || notRecorded;
   const stockFromTo = (before: number, after: number, unit: Unit) =>
-    tr('review.stockFromTo', { before, after: quantity(after, unit) });
+    tr('review.stockFromTo', {
+      before: roundQuantity(before),
+      after: quantity(after, unit),
+    });
   const medicineDetails = (id: string) => {
     const m = medicine(id);
     add('medicine', m?.name);
@@ -189,7 +195,7 @@ export function describeChange(
       add('expiry', change.batch.expiresOn);
       add('acquired', change.batch.acquiredOn);
       add('location', change.batch.location || notRecorded);
-      add('lowStockAt', change.batch.lowStockAt);
+      add('lowStockAt', roundQuantity(change.batch.lowStockAt));
       const { label, notes } = medicineText(m);
       add('notes', notes || none);
       const reading = classificationReading(label, i18n);
@@ -210,7 +216,7 @@ export function describeChange(
       add('expiry', change.batch.expiresOn);
       add('acquired', change.batch.acquiredOn);
       add('location', change.batch.location || notRecorded);
-      add('lowStockAt', change.batch.lowStockAt);
+      add('lowStockAt', roundQuantity(change.batch.lowStockAt));
       return describe('title_add_batch');
     }
     case 'record_dose': {
