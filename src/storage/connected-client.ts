@@ -3,6 +3,12 @@ import {
   connectedRecordsSchema,
   type ConnectedRecords,
 } from '../application/connected/contracts';
+import {
+  emptyLog,
+  sameRecords,
+  type Backup,
+  type BackupLog,
+} from '../application/backup';
 import type { Mutation } from '../domain/commands';
 import type { RecordEdit, RecordStore } from '../application/service';
 import {
@@ -16,6 +22,9 @@ import {
 } from '../i18n';
 import { validateState } from '../domain/invariants';
 import { exportSchema, type State } from '../domain/model';
+
+/** The server refuses larger records. See Database.put. */
+const maxSpaceBytes = 1_000_000;
 
 export class ConnectionError extends UserError {
   constructor(
@@ -181,13 +190,70 @@ export class ConnectedService {
   }
   async erase(): Promise<State> {
     if (!this.current) throw userError('error.reconnectToDelete');
-    return this.accept(
+    const state = await this.accept(
       await connectionRequest(
         'erase',
         { version: this.current.version },
         this.subject,
       ),
     );
+    await this.noteBackup(null);
+    return state;
+  }
+  backupLog(): Promise<BackupLog> {
+    return this.cache.readLog().catch(() => emptyLog);
+  }
+  noteExport(): Promise<void> {
+    return this.noteBackup(new Date().toISOString());
+  }
+  /** Notes when the records in this space were last written to a file. */
+  private async noteBackup(exportedAt: string | null): Promise<void> {
+    await this.cache
+      .transactWithLog((current, log) => {
+        if (!current) throw userError('error.loading');
+        return { state: current, log: { ...log, exportedAt } };
+      })
+      .catch(() => {});
+  }
+  /** Why a backup cannot go into this space now. The server takes one only before the first save. */
+  get restoreProblem(): Message | null {
+    if (!this.current) return message('error.restoreOffline');
+    return this.current.version === 0 ? null : message('error.spaceUsed');
+  }
+  async restore(backup: Backup): Promise<State> {
+    if (this.restoreProblem) throw new UserError(this.restoreProblem);
+    const size = new TextEncoder().encode(JSON.stringify(backup.state)).length;
+    // The space also stores its version next to the records.
+    if (size > maxSpaceBytes - 100)
+      throw userError('error.backupTooLargeForSpace');
+    let state: State;
+    try {
+      state = await this.accept(
+        await connectionRequest('import', backup, this.subject),
+      );
+    } catch (error) {
+      if (
+        error instanceof ConnectionError &&
+        error.status >= 400 &&
+        error.status < 500
+      )
+        throw error;
+      state = await this.restoreResult(backup, error);
+    }
+    await this.noteBackup(backup.exportedAt);
+    return state;
+  }
+  /** Finds out whether a restore without a clear answer reached the space. */
+  private async restoreResult(backup: Backup, error: unknown): Promise<State> {
+    const state = await this.load().catch(() => null);
+    if (!state || !this.current) throw userError('error.restoreUnknown');
+    if (this.current.version === 0) throw error;
+    const expected: State = {
+      ...backup.state,
+      profile: { ...backup.state.profile, id: this.subject },
+    };
+    if (!sameRecords(state, expected)) throw userError('error.restoreUnknown');
+    return state;
   }
   close() {
     this.closed = true;

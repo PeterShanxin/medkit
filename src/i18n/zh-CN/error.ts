@@ -98,6 +98,28 @@ export const error: Messages = {
   loading: '记录还在载入。',
   leaveSampleFirst: '请先返回自己的记录，再连接。',
 
+  // Backup files
+  backupNotRead: '没能读取这个文件。请确认文件已经存到本机，再重新选择。',
+  backupTooLarge:
+    '文件太大，不像是 MedKit 备份。请选择用“导出全部记录”保存的文件。',
+  notBackup: '这不是 MedKit 备份。请选择用“导出全部记录”保存的文件。',
+  backupDamaged:
+    '这份备份损坏或不完整，无法恢复。你的记录没有变动，请换一份文件试试。',
+  backupNewer:
+    '这份备份来自更新版本的 MedKit。请先更新或重新载入 MedKit，然后重试。',
+  backupSample: '这个文件里是示例数据。请选择你自己记录的备份。',
+  copyNotSaved: '没能把现有记录导出成文件，所以没有替换任何内容，请重试。',
+  restoreChanged:
+    '对比之后记录又有变动，所以没有替换任何内容。对比已更新，请重新查看。',
+  undoUnavailable: '这次恢复已经不能撤销了。',
+  restoreOffline: '请先重新连接在线空间，再恢复备份。',
+  spaceUsed:
+    '只有从来没用过的在线空间才能恢复备份，这个空间已经保存过内容。想在本机使用这份备份，请先在“连接”中退出登录，再回到这里恢复。',
+  backupTooLargeForSpace:
+    '这份备份超过了在线空间的上限。想在本机使用，请先在“连接”中退出登录，再回到这里恢复。',
+  restoreUnknown:
+    '连接中断，不确定备份有没有恢复成功。请先刷新并查看记录，再决定是否重试。',
+
   // Connected space, in the browser
   cannotReach: '连不上你的在线空间。请检查网络，然后重试。',
   notMedkit: '这个网址没有提供 MedKit 在线服务。',

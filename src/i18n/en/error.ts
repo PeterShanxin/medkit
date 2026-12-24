@@ -110,6 +110,33 @@ export const error = {
   loading: 'Records are still loading.',
   leaveSampleFirst: 'Return to your own records before connecting.',
 
+  // Backup files
+  backupNotRead:
+    'The file could not be read. Check that it is saved on this device, then choose it again.',
+  backupTooLarge:
+    'This file is too large to be a MedKit backup. Choose a file that you saved with Export all records.',
+  notBackup:
+    'This is not a MedKit backup. Choose a file that you saved with Export all records.',
+  backupDamaged:
+    'This backup is damaged or incomplete, so it cannot be restored. Your records have not changed. Try another copy of the file.',
+  backupNewer:
+    'This backup comes from a newer version of MedKit. Update or reload MedKit, then try again.',
+  backupSample:
+    'This file holds sample data. Choose a backup of your own records.',
+  copyNotSaved:
+    'Your current records could not be saved as a file, so nothing was replaced. Try again.',
+  restoreChanged:
+    'Your records changed after this comparison was made, so nothing was replaced. The comparison is now up to date. Check it again.',
+  undoUnavailable: 'This restore can no longer be undone.',
+  restoreOffline:
+    'Reconnect to your connected space before restoring a backup.',
+  spaceUsed:
+    'A backup can only go into a connected space that was never used, and this one already has saved changes. To use the backup on this device, sign out in Connections, then restore it here.',
+  backupTooLargeForSpace:
+    'This backup is too large for a connected space. To use it on this device, sign out in Connections, then restore it here.',
+  restoreUnknown:
+    'The connection was interrupted, so MedKit does not know whether the backup was restored. Refresh your records and check them before you try again.',
+
   // Connected space, in the browser
   cannotReach:
     'Cannot reach your connected space. Check your connection and retry.',

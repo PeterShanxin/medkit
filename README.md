@@ -14,6 +14,7 @@ MedKit is a local-first Expo application for responsive Web, iOS, and Android. T
 - Confirm actual doses, missed or skipped scheduled doses, and corrections. Only explicit consumption changes stock.
 - Track overlapping health episodes, dated symptoms, consultations, reported diagnoses, and recovery in one timeline.
 - Export all records as JSON or a readable consultation summary. Delete local records with confirmation.
+- Restore an exported JSON file from **Settings → Backup**. Compare it with the current records first, and undo the restore for 30 days. Settings shows the date of the last export.
 - Prepare a medication card for a clinic visit. Preview it on the phone, choose the sections and period, and save a PDF. Doses taken and stock at home stay in separate sections.
 - Use the app in English or Simplified Chinese. It follows the device until you choose. The medication card and the consultation summary can use the other language.
 - Use light, dark, and system themes. Explore synthetic examples in a separate database.
@@ -72,7 +73,7 @@ See [verification evidence](docs/VERIFICATION.md), [integration instructions](do
 
 ## Your records
 
-By default, Web records remain in this browser's IndexedDB and native records use local SQLite. The optional connected Web mode stores records on your configured server and downloads a separate offline copy. Uploading local records requires explicit selection and an empty connected account. Connected writes require a network connection; native databases and separate local Web records are not synchronized. MedKit does not provide application-level database encryption or managed backups. Browser cleanup or uninstalling the application can remove records. Keep sensitive exports outside this repository.
+By default, Web records remain in this browser's IndexedDB and native records use local SQLite. The optional connected Web mode stores records on your configured server and downloads a separate offline copy. Uploading local records requires explicit selection and an empty connected account. Connected writes require a network connection; native databases and separate local Web records are not synchronized. MedKit does not provide application-level database encryption or managed backups. Browser cleanup or uninstalling the application can remove records, so export them from time to time; exports are not encrypted. Keep sensitive exports outside this repository.
 
 Local deletion removes records from the active local database. It does not securely erase physical storage or recall exports and external-client responses. Demo records are synthetic and use a separate database.
 

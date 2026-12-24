@@ -17,9 +17,8 @@ export const settings = {
     'Saved in your connected space, with a downloaded copy on this device. Changes require a connection. Your separate local records are unchanged. MedKit does not encrypt its databases. Use a device lock and a private browser profile.',
   storageLocal:
     'Saved on this device. No account or cloud sync is required. MedKit does not encrypt its databases. Use a device lock and a private browser profile.',
-  storageLimits:
-    'Browser data can be removed by storage cleanup. Exports contain sensitive information. Save them privately and share only with people you trust.',
-  exportAll: 'Export all records',
+  documentLimits:
+    'The summary and the card contain sensitive information. Share them only with people you trust.',
   aiAccess: 'AI & external access',
   aiAccessConnected:
     'Manage authorized clients and review their proposed changes in Connections.',

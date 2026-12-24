@@ -34,6 +34,14 @@ Personal and demo data use separate database names. Each write re-reads current 
 
 Schema version 1 is the only supported data format. Unknown versions and invalid references fail closed. A future migration must transform a copy, validate it, and commit atomically with rollback tests. Local stores do not synchronize with each other. The optional connected Web mode uses the server as the authority, as described below. Before adding automatic synchronization between local stores, define identities, deletion propagation, idempotency, per-user access rules, and conflict handling for both stock and historical corrections. Do not merge dose arrays or stock counters independently.
 
+### Backup and restore
+
+A backup is the exported JSON file. `src/application/backup.ts` reads, compares, and applies it. A restore replaces the whole aggregate; it never merges. The person first sees what the file adds, changes, and removes. Both stores also hold a backup log next to the records: the date of the last export and the records that the last restore replaced. Records and log change in one transaction, so an interrupted restore leaves everything as it was. The log is not part of an export, and an unreadable log never blocks the records.
+
+A restore commits only if the stored records are still the ones that the person compared. Otherwise another tab changed them, and the comparison is shown again. Before records are replaced, the app hands the current ones over as a file. One undo is available for 30 days. It goes back one restore, and the comparison says so before a second one. The replaced records are removed when the records are first opened after that time, or when all records are deleted.
+
+The reader rejects files over 20 MB, other formats, damaged or inconsistent records, sample data, and newer schema versions. Its errors do not repeat file content. A connected space accepts a backup only through the existing one-time upload, so it must never have saved a change, and the restore cannot be undone there. If the answer is lost, the client reads the space again before it reports a result.
+
 The production service worker caches only application assets. Health records stay in the database. A first successful online load is required. The preview server supplies restrictive headers; another host must supply equivalent headers, HTTPS, and SPA fallback routing. The Cloudflare template is configured for local development; no public environment is provisioned. The optional server supplies the Web shell and equivalent headers.
 
 ## Advisor boundary

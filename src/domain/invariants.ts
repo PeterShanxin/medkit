@@ -15,8 +15,12 @@ export function validateState(value: unknown): State {
   const allIds = lists.flatMap((list) => list.map((item) => item.id));
   if (new Set(allIds).size !== allIds.length)
     throw new DomainError('error.duplicateIds');
+  const byId = <T extends { id: string }>(items: T[]) =>
+    new Map(items.map((item) => [item.id, item]));
   const medicineIds = new Set(state.medicines.map((item) => item.id));
-  const episodeIds = new Set(state.episodes.map((item) => item.id));
+  const episodes = byId(state.episodes);
+  const batches = byId(state.batches);
+  const plans = byId(state.regimens);
   for (const item of [...state.batches, ...state.regimens, ...state.doses]) {
     if (!medicineIds.has(item.medicineId))
       throw new DomainError('error.medicineReference');
@@ -27,10 +31,11 @@ export function validateState(value: unknown): State {
     ...state.observations,
     ...state.consultations,
   ]) {
-    if (item.episodeId && !episodeIds.has(item.episodeId))
+    if (item.episodeId && !episodes.has(item.episodeId))
       throw new DomainError('error.episodeReference');
   }
   for (const dose of state.doses) {
+    const plan = dose.regimenId ? plans.get(dose.regimenId) : undefined;
     if (
       dose.medicine.id !== dose.medicineId ||
       Date.parse(dose.at) > Date.parse(dose.recordedAt)
@@ -47,30 +52,16 @@ export function validateState(value: unknown): State {
       throw new DomainError('error.doseCorrection');
     if (
       dose.batchId &&
-      !state.batches.some(
-        (batch) =>
-          batch.id === dose.batchId && batch.medicineId === dose.medicineId,
-      )
+      batches.get(dose.batchId)?.medicineId !== dose.medicineId
     )
       throw new DomainError('error.doseBatch');
-    if (
-      dose.regimenId &&
-      !state.regimens.some(
-        (plan) =>
-          plan.id === dose.regimenId && plan.medicineId === dose.medicineId,
-      )
-    )
+    if (dose.regimenId && plan?.medicineId !== dose.medicineId)
       throw new DomainError('error.dosePlan');
     if (dose.unit !== dose.medicine.unit)
       throw new DomainError('error.doseUnit');
     if (dose.deductStock && (dose.outcome !== 'taken' || !dose.batchId))
       throw new DomainError('error.doseStock');
-    if (
-      dose.outcome !== 'taken' &&
-      !state.regimens.some(
-        (plan) => plan.id === dose.regimenId && plan.kind === 'scheduled',
-      )
-    )
+    if (dose.outcome !== 'taken' && plan?.kind !== 'scheduled')
       throw new DomainError('error.doseSchedule');
   }
   for (const plan of state.regimens) {
@@ -93,7 +84,7 @@ export function validateState(value: unknown): State {
     ...state.consultations,
     ...state.doses,
   ]) {
-    const episode = state.episodes.find((item) => item.id === event.episodeId);
+    const episode = event.episodeId ? episodes.get(event.episodeId) : undefined;
     if (
       episode &&
       (Date.parse(event.at) < Date.parse(episode.onsetAt) ||
