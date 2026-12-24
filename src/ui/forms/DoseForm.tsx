@@ -8,7 +8,11 @@ import {
   type State,
   localDate,
 } from '../../domain/model';
-import { countedAfter, firstRecord } from '../../application/corrections';
+import {
+  countedAfter,
+  firstRecord,
+  stockEdited,
+} from '../../application/corrections';
 import {
   Button,
   Choice,
@@ -373,7 +377,8 @@ export function CorrectDoseForm({
     const { batchId } = usualStock(state!, medicineId);
     return { batchId, deduct: !!batchId && !countedLater(batchId) };
   };
-  // Fixed while the form is open. Saving checks that it is still right.
+  // The answers rest on the stock of this moment. Saving checks that it is still the same.
+  const [opened] = useState(state!);
   const [{ counted, returns, initial }] = useState(() => {
     const { batch, counted, returns } = stockOfDose(state!, dose);
     const draft: Draft = {
@@ -415,7 +420,11 @@ export function CorrectDoseForm({
       }
       destructive={remove}
       onSubmit={async (edit) => {
-        if (stockOfDose(state!, dose).returns !== returns)
+        if (
+          [dose.batchId, draft.batchId].some(
+            (batchId) => batchId && stockEdited(opened, state!, batchId),
+          )
+        )
           throw new UserError(message('forms.stockChanged'));
         const undo = {
           type: 'dose.void' as const,

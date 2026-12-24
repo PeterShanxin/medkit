@@ -179,6 +179,8 @@ test('every page and form fits a phone with the largest text', async ({
   page,
 }) => {
   await largestText(page);
+  // The sample records of this evening have the widest times.
+  await page.clock.setFixedTime(new Date(2026, 11, 24, 22, 40));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await button(page, 'Explore sample data').click();
@@ -328,6 +330,40 @@ test('a correction leaves a batch alone that was counted later', async ({
   await expect(
     page.getByText(/stock not deducted · 15 tablet left in the cabinet/),
   ).toBeVisible();
+});
+
+test('a correction does not save after another tab counted the new batch', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await addMedicine(page, 'First tablets');
+  await addMedicine(page, 'Second tablets');
+  await open(page, 'Today');
+  await button(page, 'Record a dose').click();
+  await button(page, 'First tablets').click();
+  await amount(page).fill('1');
+  await button(page, 'Confirm dose taken').click();
+  await button(page, 'Fix').click();
+  await button(page, 'Medicine: First tablets').click();
+  await button(page, 'Second tablets').click();
+
+  const other = await page.context().newPage();
+  await other.goto('/cabinet');
+  await button(other, 'Open Second tablets').click();
+  await button(other, 'Adjust batch 1').click();
+  await other.getByLabel('Actual quantity (tablet)', { exact: true }).fill('5');
+  await other.getByLabel('Reason', { exact: true }).fill('Counted');
+  await button(other, 'Update stock').click();
+  await expect(other.getByRole('dialog')).toHaveCount(0);
+
+  await page.bringToFront();
+  await button(page, 'Save correction').click();
+  await expect(
+    page.getByText(/^The stock of this batch has just changed/),
+  ).toBeVisible();
+  await button(page, 'Cancel').click();
+  await open(page, 'Cabinet');
+  await expect(stock(page, 'Second tablets')).toHaveText('5 tablet');
 });
 
 test('a missed dose that was taken after all leaves the stock', async ({

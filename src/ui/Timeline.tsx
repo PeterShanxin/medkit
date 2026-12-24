@@ -90,11 +90,21 @@ export function Timeline({
                 <View
                   style={{
                     flexDirection: 'row',
+                    flexWrap: 'wrap',
                     justifyContent: 'space-between',
-                    gap: 12,
+                    columnGap: 12,
                   }}
                 >
-                  <Copy weight="medium" style={{ flex: 1, ...voided }}>
+                  <Copy
+                    weight="medium"
+                    style={{
+                      flexGrow: 1,
+                      flexShrink: 1,
+                      // Large text puts the time below the title.
+                      flexBasis: 90 * t.scale,
+                      ...voided,
+                    }}
+                  >
                     {entry.title}
                   </Copy>
                   <Copy size={12} muted>

@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { Command } from '../src/domain/commands';
 import type { State } from '../src/domain/model';
 import { transition } from '../src/domain/transition';
-import { countedAfter, firstRecord } from '../src/application/corrections';
+import {
+  countedAfter,
+  firstRecord,
+  stockEdited,
+} from '../src/application/corrections';
 import { english } from '../src/i18n';
 import { fixture, medicineInput, mutate } from './fixtures';
 
@@ -144,6 +148,15 @@ describe('a batch whose quantity was entered after the dose', () => {
     expect(countedAfter(next, first.id, batchId)).toBe(false);
     next = mutate(next, adjust(batchId, 7));
     expect(countedAfter(next, first.id, batchId)).toBe(true);
+  });
+
+  it('is noticed while a form is open, and a dose is not', () => {
+    const { state, batchId, dose } = fixture();
+    const taken = mutate(state, dose(1));
+    expect(stockEdited(state, taken, batchId)).toBe(false);
+    const counted = mutate(taken, adjust(batchId, 5));
+    expect(stockEdited(state, counted, batchId)).toBe(true);
+    expect(stockEdited(counted, counted, batchId)).toBe(false);
   });
 
   it('can be a new batch', () => {

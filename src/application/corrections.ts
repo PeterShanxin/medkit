@@ -15,6 +15,16 @@ export function firstRecord(state: State, doseId: string): string {
   return replaced ? firstRecord(state, replaced.entityId) : doseId;
 }
 
+/** Whether someone changed the stock of a batch by hand between two moments. */
+export function stockEdited(before: State, after: State, batchId: string) {
+  const edits = (state: State) =>
+    state.audit.filter(
+      (entry) =>
+        entry.entityId === batchId && entry.action.startsWith('batch.'),
+    ).length;
+  return edits(before) !== edits(after);
+}
+
 /**
  * Whether the quantity of a batch was entered after the dose was recorded. It is right as it
  * is then: the person looked at the package when the dose was already out of it.
