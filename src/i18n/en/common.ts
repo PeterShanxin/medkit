@@ -48,7 +48,7 @@ export const common = {
   dateTimeFormat: 'YYYY-MM-DD HH:mm',
   timeFormat: 'HH:mm',
   chooseDate: 'Choose',
-  shareCancelled: 'You closed the share sheet, so nothing was saved.',
+  shareCancelled: 'Sharing cancelled. The file was not saved.',
   save: 'Save',
   cancel: 'Cancel',
   saving: 'Saving…',

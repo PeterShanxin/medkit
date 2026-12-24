@@ -36,9 +36,9 @@ export const forms = {
 
   // Correct a dose
   correctDoseTitle: 'Correct dose record',
-  whatIsWrong: 'What needs correcting',
-  reasonEdited: 'Some details are wrong',
-  reasonRemoved: 'This record should not be here',
+  whatIsWrong: 'Correction',
+  reasonEdited: 'Edit details',
+  reasonRemoved: 'Void record',
   noBatchReturns: 'No batch / {amount} returned to stock',
   notDeductedReturns: 'The {amount} deducted before returns to stock.',
   countedHint:
@@ -49,7 +49,7 @@ export const forms = {
   defaultReasonRemoved: 'Recorded by mistake',
   submitCorrection: 'Save correction',
   voidRecord: 'Void this record',
-  nothingChanged: 'Change what is wrong, then save.',
+  nothingChanged: 'Nothing has changed yet. Edit the record, then save.',
   correctionNotice:
     'MedKit saves the corrected record and updates the stock. The old record stays in history, marked as corrected.',
   voidNotice: 'The record stays in history, marked as corrected.',

@@ -46,7 +46,7 @@ test('a dose of any medicine leaves the stock, and one form corrects it', async 
   await button(page, 'Fix').click();
   await button(page, 'Save correction').click();
   await expect(
-    page.getByText('Change what is wrong, then save.'),
+    page.getByText('Nothing has changed yet. Edit the record, then save.'),
   ).toBeInViewport();
   await amount(page).fill('0.5');
   await button(page, 'Save correction').click();
@@ -70,8 +70,8 @@ test('a dose of any medicine leaves the stock, and one form corrects it', async 
   await open(page, 'History');
   await expect(button(page, 'Correct record')).toHaveCount(1);
   await button(page, 'Correct record').click();
-  await button(page, 'What needs correcting: Some details are wrong').click();
-  await button(page, 'This record should not be here').click();
+  await button(page, 'Correction: Edit details').click();
+  await button(page, 'Void record').click();
   await button(page, 'Void this record').click();
   await expect(
     page.getByText('Record voided: First tablets', { exact: true }),
@@ -287,7 +287,7 @@ test('a correction leaves a batch alone that was counted later', async ({
   await button(page, 'Counted tablets').click();
   await button(page, 'Save correction').click();
   await expect(
-    page.getByText('Change what is wrong, then save.'),
+    page.getByText('Nothing has changed yet. Edit the record, then save.'),
   ).toBeVisible();
   // The same with a dose that left the stock alone on purpose.
   await button(page, 'Medicine: Counted tablets').click();
@@ -303,7 +303,7 @@ test('a correction leaves a batch alone that was counted later', async ({
   await button(page, 'Counted tablets').click();
   await button(page, 'Save correction').click();
   await expect(
-    page.getByText('Change what is wrong, then save.'),
+    page.getByText('Nothing has changed yet. Edit the record, then save.'),
   ).toBeVisible();
   await button(page, 'Inventory batch: No batch / stock unchanged').click();
   await button(page, /20 tablet/).click();

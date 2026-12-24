@@ -18,12 +18,11 @@ export const today: Messages = {
   medicines: '种药品',
   noAlerts: '已记录的批次中，没有有效期或库存提醒。',
   moreAlerts: '查看全部 {count} 条',
-  installTitle: '把 MedKit 放到主屏幕',
+  installTitle: '添加到主屏幕',
   installNew:
-    '点分享按钮，选“添加到主屏幕”，以后从图标打开。只在 Safari 里用，七天没打开，记录就可能被清掉。',
+    '点按“分享”，再选“添加到主屏幕”。Safari 可能清除七天未打开的网页记录。',
   installRead: '知道了',
-  installRecords:
-    '在 Safari 里，七天没打开这个网页，记录就可能被清掉。请到“设置”导出一份留底。',
+  installRecords: 'Safari 可能清除七天未打开的网页记录。请在“设置”中导出记录。',
   emptyCabinet: '名称、成分、库存和有效期，需要时随时能查。',
   viewAll: '查看全部',
   record: '记录用药',
