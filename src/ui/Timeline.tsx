@@ -39,13 +39,16 @@ export function Timeline({
       {entries.map((entry, index) => {
         const Icon = icons[entry.kind];
         const dose = doses.find((item) => item.id === entry.doseId);
+        const voided = dose?.voidedAt
+          ? ({ textDecorationLine: 'line-through', color: t.muted } as const)
+          : undefined;
         const differentDay =
           index === 0 || date(entries[index - 1]!.at) !== date(entry.at);
         return (
           <View key={entry.id}>
             {differentDay && (
               <Copy
-                size={11}
+                size={12}
                 muted
                 weight="medium"
                 style={{
@@ -91,14 +94,14 @@ export function Timeline({
                     gap: 12,
                   }}
                 >
-                  <Copy weight="medium" style={{ flex: 1 }}>
+                  <Copy weight="medium" style={{ flex: 1, ...voided }}>
                     {entry.title}
                   </Copy>
-                  <Copy size={11} muted>
+                  <Copy size={12} muted>
                     {time(entry.at)}
                   </Copy>
                 </View>
-                <Copy muted size={13}>
+                <Copy muted size={13} style={voided}>
                   {entry.detail}
                 </Copy>
                 {dose && !dose.voidedAt && onCorrect && (

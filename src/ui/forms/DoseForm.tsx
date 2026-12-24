@@ -1,8 +1,26 @@
 import { useState } from 'react';
-import { userError } from '../../i18n';
-import { type Dose, type Regimen, localDate } from '../../domain/model';
-import { Choice, Copy, Field, FormDialog, Notice, Toggle } from '../components';
+import { View } from 'react-native';
+import { message, UserError, userError } from '../../i18n';
+import {
+  type Batch,
+  type Dose,
+  type Regimen,
+  type State,
+  localDate,
+} from '../../domain/model';
+import { countedAfter, firstRecord } from '../../application/corrections';
+import {
+  Button,
+  Choice,
+  Copy,
+  Field,
+  FormDialog,
+  Notice,
+  Toggle,
+} from '../components';
+import { DateField } from '../fields/DateField';
 import { useI18n } from '../language';
+import { useSaved } from '../saved';
 import { useRecords, uuid } from '../store';
 import {
   parseNumberInput,
@@ -11,86 +29,115 @@ import {
   tryDateTime,
 } from '../format';
 
-export function DoseForm({
-  medicineId,
+/** The batches to choose from. The one that expires first comes first. */
+const batchesOf = (
+  state: State,
+  medicineId: string,
+  original?: string | null,
+) =>
+  state.batches
+    .filter(
+      (batch) =>
+        batch.medicineId === medicineId &&
+        (!batch.discarded || batch.id === original),
+    )
+    .sort((a, b) =>
+      (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999'),
+    );
+
+/** Every medicine starts with a batch, so that a dose is not left out of the stock. */
+function usualBatch(state: State, medicineId: string): Batch | undefined {
+  const stocked = batchesOf(state, medicineId).filter(
+    (batch) => batch.quantity > 0,
+  );
+  return (
+    stocked.find(
+      (batch) => batch.expiresOn && batch.expiresOn >= localDate(),
+    ) ?? stocked.find((batch) => !batch.expiresOn)
+  );
+}
+
+interface Draft {
+  medicineId: string;
+  batchId: string;
+  amount: string;
+  deduct: boolean;
+  at: string;
+  outcome: Dose['outcome'];
+  episodeId: string;
+  notes: string;
+}
+type Change = (change: Partial<Draft>) => void;
+type Stock = Pick<Draft, 'batchId' | 'deduct'>;
+
+/** Every dose starts as taken from the stock. */
+const usualStock = (state: State, medicineId: string): Stock => {
+  const batch = usualBatch(state, medicineId);
+  return { batchId: batch?.id ?? '', deduct: !!batch };
+};
+
+function DoseFields({
+  draft,
+  change,
   plan,
-  onClose,
+  fixedMedicine,
+  plannedTimes = [],
+  stockOf,
+  deducts = (batchId) => !!batchId,
+  originalBatchId,
+  noBatch,
+  deductHint,
 }: {
-  medicineId?: string;
+  draft: Draft;
+  change: Change;
   plan?: Regimen;
-  onClose(): void;
+  fixedMedicine?: boolean;
+  plannedTimes?: string[];
+  /** The batch and the deduction to start with for a medicine. */
+  stockOf(medicineId: string): Stock;
+  /** Whether a dose of this batch usually leaves the stock. */
+  deducts?(batchId: string): boolean;
+  /** Stays in the list, also after it was discarded. */
+  originalBatchId?: string | null;
+  noBatch?: string;
+  deductHint?: string;
 }) {
   const { tr, unit, quantity } = useI18n();
-  const { state, run } = useRecords();
-  const medicines = state!.medicines.filter((item) => !item.archived);
-  const initialId = plan?.medicineId ?? medicineId ?? medicines[0]?.id ?? '';
-  const batchesFor = (id: string) =>
-    state!.batches
-      .filter((batch) => batch.medicineId === id && !batch.discarded)
-      .sort((a, b) =>
-        (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999'),
-      );
-  const initialBatch = batchesFor(initialId).find(
-    (batch) =>
-      batch.quantity > 0 && batch.expiresOn && batch.expiresOn >= localDate(),
+  const { state } = useRecords();
+  const medicines = state!.medicines.filter(
+    (item) => !item.archived || item.id === draft.medicineId,
   );
-  const [selected, setSelected] = useState(initialId);
-  const [batchId, setBatch] = useState(initialBatch?.id ?? '');
-  const [amount, setAmount] = useState(plan?.amount.toString() ?? '');
-  const [deduct, setDeduct] = useState(!!initialBatch);
-  const [at, setAt] = useState(formatDateTimeInput());
-  const [outcome, setOutcome] = useState<Dose['outcome']>('taken');
-  const [episodeId, setEpisode] = useState(plan?.episodeId ?? '');
-  const [notes, setNotes] = useState('');
-  const medicine = medicines.find((item) => item.id === selected);
-  const batch = state!.batches.find((item) => item.id === batchId);
+  const medicine = medicines.find((item) => item.id === draft.medicineId);
+  const batches = batchesOf(state!, draft.medicineId, originalBatchId);
+  const batch = batches.find((item) => item.id === draft.batchId);
+  const at = tryDateTime(draft.at);
   return (
-    <FormDialog
-      title={tr('common.recordDose')}
-      submitLabel={tr(`forms.submit_${outcome}`)}
-      onClose={onClose}
-      onSubmit={async (edit) => {
-        if (!medicine) throw userError('error.chooseMedicine');
-        await run(
-          [
-            {
-              type: 'dose.record',
-              id: uuid(),
-              data: {
-                medicineId: medicine.id,
-                batchId: batchId || null,
-                regimenId: plan?.id ?? null,
-                episodeId: episodeId || null,
-                amount: parseNumberInput(amount),
-                unit: medicine.unit,
-                at: parseDateTimeInput(at),
-                outcome,
-                notes,
-                deductStock: outcome === 'taken' && deduct,
-              },
-            },
-          ],
-          edit,
-        );
-      }}
-    >
-      {plan ? (
+    <>
+      {fixedMedicine ? (
         <Copy size={21} weight="medium">
-          {plan.medicine.name}
+          {medicine?.name}
         </Copy>
       ) : (
         <Choice
           label={tr('forms.medicine')}
-          value={selected}
+          value={draft.medicineId}
+          startOpen={!draft.medicineId}
           options={medicines.map((item) => ({
             value: item.id,
             label: item.name,
           }))}
-          onChange={(value) => {
-            setSelected(value);
-            setBatch('');
-            setDeduct(false);
-            setAmount('');
+          onChange={(medicineId) => {
+            if (medicineId === draft.medicineId) return;
+            change({
+              medicineId,
+              ...stockOf(medicineId),
+              // The same number of tablets can be right. Tablets instead of mL cannot.
+              amount:
+                medicines.find((item) => item.id === medicineId)?.unit ===
+                medicine?.unit
+                  ? draft.amount
+                  : '',
+            });
           }}
         />
       )}
@@ -98,40 +145,53 @@ export function DoseForm({
         label={tr('forms.amountIn', {
           unit: medicine ? unit(medicine.unit) : tr('forms.unitFallback'),
         })}
-        value={amount}
-        onChange={setAmount}
+        value={draft.amount}
+        onChange={(amount) => change({ amount })}
         keyboard="decimal-pad"
         placeholder={tr('forms.amountPlaceholder')}
       />
       {plan?.kind === 'scheduled' && (
         <Choice
           label={tr('forms.doseOutcome')}
-          value={outcome}
-          onChange={(value) => setOutcome(value as Dose['outcome'])}
+          value={draft.outcome}
+          onChange={(value) => change({ outcome: value as Dose['outcome'] })}
           options={(['taken', 'skipped', 'missed'] as const).map((value) => ({
             value,
             label: tr(`common.outcome_${value}`),
           }))}
         />
       )}
-      <Field
+      <DateField
         label={tr('forms.doseAt')}
-        value={at}
-        onChange={setAt}
-        placeholder={tr('common.dateTimeFormat')}
+        kind="datetime-local"
+        value={draft.at}
+        onChange={(at) => change({ at })}
       />
-      {outcome === 'taken' && (
+      {!!plannedTimes.length && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {plannedTimes.map((planned) => (
+            <Button
+              key={planned}
+              label={tr('forms.plannedTime', { time: planned.slice(-5) })}
+              kind="secondary"
+              small
+              onPress={() => change({ at: planned })}
+            />
+          ))}
+        </View>
+      )}
+      {draft.outcome === 'taken' && (
         <>
           <Choice
             label={tr('forms.inventoryBatch')}
-            value={batchId}
-            onChange={(value) => {
-              setBatch(value);
-              setDeduct(!!value);
+            value={draft.batchId}
+            onChange={(batchId) => {
+              if (batchId !== draft.batchId)
+                change({ batchId, deduct: deducts(batchId) });
             }}
             options={[
-              { value: '', label: tr('forms.noBatch') },
-              ...batchesFor(selected).map((item) => ({
+              { value: '', label: noBatch ?? tr('forms.noBatch') },
+              ...batches.map((item) => ({
                 value: item.id,
                 label: [
                   item.location || tr('forms.unspecifiedLocation'),
@@ -141,28 +201,28 @@ export function DoseForm({
                   item.expiresOn
                     ? tr('forms.expiresOn', { date: item.expiresOn })
                     : tr('forms.expiryUnknown'),
+                  ...(item.discarded ? [tr('common.discarded')] : []),
                 ].join(' · '),
               })),
             ]}
           />
-          {batch?.expiresOn &&
-            tryDateTime(at) &&
-            batch.expiresOn < localDate(tryDateTime(at)!) && (
-              <Notice>{tr('forms.expiredBatchNotice')}</Notice>
-            )}
-          {batchId && (
+          {batch?.expiresOn && at && batch.expiresOn < localDate(at) && (
+            <Notice>{tr('forms.expiredBatchNotice')}</Notice>
+          )}
+          {batch && !batch.discarded && (
             <Toggle
               label={tr('forms.deductStock')}
-              value={deduct}
-              onChange={setDeduct}
+              hint={deductHint}
+              value={draft.deduct}
+              onChange={(deduct) => change({ deduct })}
             />
           )}
         </>
       )}
       <Choice
         label={tr('forms.relatedEpisode')}
-        value={episodeId}
-        onChange={setEpisode}
+        value={draft.episodeId}
+        onChange={(episodeId) => change({ episodeId })}
         options={[
           { value: '', label: tr('forms.noEpisode') },
           ...state!.episodes.map((episode) => ({
@@ -175,17 +235,124 @@ export function DoseForm({
       />
       <Field
         label={tr('forms.doseNotes')}
-        value={notes}
-        onChange={setNotes}
+        value={draft.notes}
+        onChange={(notes) => change({ notes })}
         multiline
       />
+    </>
+  );
+}
+
+function recordCommand(
+  state: State,
+  draft: Draft,
+  { id, at, plan }: { id: string; at?: string; plan?: Regimen },
+) {
+  const medicine = state.medicines.find((item) => item.id === draft.medicineId);
+  if (!medicine) throw userError('error.chooseMedicine');
+  if (!draft.amount.trim()) throw new UserError(message('forms.enterAmount'));
+  const taken = draft.outcome === 'taken';
+  return {
+    type: 'dose.record' as const,
+    id,
+    data: {
+      medicineId: medicine.id,
+      batchId: (taken && draft.batchId) || null,
+      regimenId: plan?.id ?? null,
+      episodeId: draft.episodeId || null,
+      amount: parseNumberInput(draft.amount),
+      unit: medicine.unit,
+      at: at ?? parseDateTimeInput(draft.at),
+      outcome: draft.outcome,
+      notes: draft.notes,
+      deductStock: taken && !!draft.batchId && draft.deduct,
+    },
+  };
+}
+
+/** Today's planned times that have passed, to record a dose later in the day. */
+function passedTimes(plan: Regimen | undefined, now: Date): string[] {
+  if (plan?.kind !== 'scheduled') return [];
+  const [today, clock] = formatDateTimeInput(now).split(' ') as [
+    string,
+    string,
+  ];
+  return plan.times
+    .filter((time) => time < clock)
+    .map((time) => `${today} ${time}`);
+}
+
+export function DoseForm({
+  medicineId,
+  plan,
+  onClose,
+}: {
+  medicineId?: string;
+  plan?: Regimen;
+  onClose(): void;
+}) {
+  const { tr } = useI18n();
+  const { state, run } = useRecords();
+  const { showDose } = useSaved();
+  const [opened] = useState(() => new Date());
+  const [id] = useState(uuid);
+  const [draft, setDraft] = useState<Draft>(() => {
+    const medicines = state!.medicines.filter((item) => !item.archived);
+    // With several medicines, the person chooses. A preselected one is easy to overlook.
+    const initial =
+      plan?.medicineId ??
+      medicineId ??
+      (medicines.length === 1 ? medicines[0]!.id : '');
+    return {
+      medicineId: initial,
+      ...usualStock(state!, initial),
+      amount: plan?.amount.toString() ?? '',
+      at: formatDateTimeInput(opened),
+      outcome: 'taken',
+      episodeId: plan?.episodeId ?? '',
+      notes: '',
+    };
+  });
+  const change: Change = (next) =>
+    setDraft((current) => ({ ...current, ...next }));
+  return (
+    <FormDialog
+      title={tr('common.recordDose')}
+      submitLabel={tr(`forms.submit_${draft.outcome}`)}
+      onClose={onClose}
+      onSubmit={async (edit) => {
+        await run([recordCommand(state!, draft, { id, plan })], edit);
+        showDose(id);
+      }}
+    >
+      <DoseFields
+        draft={draft}
+        change={change}
+        plan={plan}
+        fixedMedicine={!!plan}
+        stockOf={(medicineId) => usualStock(state!, medicineId)}
+        plannedTimes={passedTimes(plan, opened)}
+      />
       <Copy muted size={13}>
-        {outcome === 'taken'
+        {draft.outcome === 'taken'
           ? tr('forms.takenLimit')
           : tr('forms.notTakenLimit')}
       </Copy>
     </FormDialog>
   );
+}
+
+/** Whether a correction gives back what the dose took from its batch. */
+function stockOfDose(state: State, dose: Dose) {
+  const batch = state.batches.find((item) => item.id === dose.batchId);
+  // A batch that was counted later already has the right stock.
+  const counted =
+    !!batch && !batch.discarded && countedAfter(state, dose.id, batch.id);
+  return {
+    batch,
+    counted,
+    returns: dose.deductStock && !!batch && !batch.discarded && !counted,
+  };
 }
 
 export function CorrectDoseForm({
@@ -195,39 +362,149 @@ export function CorrectDoseForm({
   dose: Dose;
   onClose(): void;
 }) {
-  const { tr, quantity } = useI18n();
-  const { run } = useRecords();
+  const { tr, quantity, dateTime } = useI18n();
+  const { state, run } = useRecords();
+  const { showDose, showMessage } = useSaved();
+  const [id] = useState(uuid);
+  // The dose left the package when it was first recorded, not when it was corrected.
+  const countedLater = (batchId: string) =>
+    countedAfter(state!, firstRecord(state!, dose.id), batchId);
+  const stockNow = (medicineId: string): Stock => {
+    const { batchId } = usualStock(state!, medicineId);
+    return { batchId, deduct: !!batchId && !countedLater(batchId) };
+  };
+  // Fixed while the form is open. Saving checks that it is still right.
+  const [{ counted, returns, initial }] = useState(() => {
+    const { batch, counted, returns } = stockOfDose(state!, dose);
+    const draft: Draft = {
+      medicineId: dose.medicineId,
+      ...(dose.outcome === 'taken'
+        ? { batchId: batch?.id ?? '', deduct: returns }
+        : stockNow(dose.medicineId)),
+      amount: dose.amount.toString(),
+      at: formatDateTimeInput(new Date(dose.at)),
+      outcome: dose.outcome,
+      episodeId: dose.episodeId ?? '',
+      notes: dose.notes,
+    };
+    return { counted, returns, initial: draft };
+  });
+  const [draft, setDraft] = useState(initial);
+  const [remove, setRemove] = useState(false);
   const [reason, setReason] = useState('');
-  const [returnStock, setReturn] = useState(false);
+  const [returnStock, setReturn] = useState(returns);
+  const deducts = (batchId: string) =>
+    batchId === initial.batchId
+      ? initial.deduct
+      : !!batchId && !countedLater(batchId);
+  const stockOf = (medicineId: string): Stock =>
+    medicineId === initial.medicineId
+      ? { batchId: initial.batchId, deduct: initial.deduct }
+      : stockNow(medicineId);
+  const plan =
+    draft.medicineId === dose.medicineId
+      ? state!.regimens.find((item) => item.id === dose.regimenId)
+      : undefined;
+  const taken = quantity(dose.amount, dose.unit);
   return (
     <FormDialog
       title={tr('forms.correctDoseTitle')}
       onClose={onClose}
-      submitLabel={tr('forms.voidRecord')}
-      destructive
-      onSubmit={(edit) =>
-        run([{ type: 'dose.void', id: dose.id, reason, returnStock }], edit)
+      submitLabel={
+        remove ? tr('forms.voidRecord') : tr('forms.submitCorrection')
       }
+      destructive={remove}
+      onSubmit={async (edit) => {
+        if (stockOfDose(state!, dose).returns !== returns)
+          throw new UserError(message('forms.stockChanged'));
+        const undo = {
+          type: 'dose.void' as const,
+          id: dose.id,
+          reason:
+            reason.trim() ||
+            tr(remove ? 'forms.defaultReasonRemoved' : 'forms.defaultReason'),
+          returnStock: remove ? returnStock : returns,
+        };
+        if (remove) {
+          await run([undo], edit);
+          showMessage(
+            message('forms.recordVoided', { medicine: dose.medicine.name }),
+          );
+          return;
+        }
+        if (JSON.stringify(draft) === JSON.stringify(initial))
+          throw new UserError(message('forms.nothingChanged'));
+        const command = recordCommand(state!, draft, {
+          id,
+          plan,
+          // The field shows minutes only. An unchanged time keeps its seconds.
+          at: draft.at === initial.at ? dose.at : undefined,
+        });
+        await run([undo, command], edit);
+        showDose(id);
+      }}
     >
-      <Copy>
-        {dose.medicine.name} · {quantity(dose.amount, dose.unit)} ·{' '}
-        {tr(`records.outcome_${dose.outcome}`)}
-      </Copy>
-      <Notice>{tr('forms.correctionNotice')}</Notice>
+      <View style={{ gap: 4 }}>
+        <Copy weight="medium">{dose.medicine.name}</Copy>
+        <Copy muted size={13}>
+          {[
+            taken,
+            tr(`records.outcome_${dose.outcome}`),
+            dateTime(dose.at, { dateStyle: 'medium', timeStyle: 'short' }),
+          ].join(' · ')}
+        </Copy>
+      </View>
+      <Choice
+        label={tr('forms.whatIsWrong')}
+        value={remove ? 'remove' : 'edit'}
+        onChange={(value) => setRemove(value === 'remove')}
+        options={[
+          { value: 'edit', label: tr('forms.reasonEdited') },
+          { value: 'remove', label: tr('forms.reasonRemoved') },
+        ]}
+      />
+      {remove ? (
+        dose.deductStock &&
+        (returns || counted) && (
+          <Toggle
+            label={tr('forms.returnStock')}
+            hint={tr(counted ? 'forms.countedHint' : 'forms.returnStockHint')}
+            value={returnStock}
+            onChange={setReturn}
+          />
+        )
+      ) : (
+        <DoseFields
+          draft={draft}
+          change={(next) => setDraft((current) => ({ ...current, ...next }))}
+          plan={plan}
+          // A medicine that was not taken always belongs to its plan.
+          fixedMedicine={draft.outcome !== 'taken'}
+          stockOf={stockOf}
+          deducts={deducts}
+          originalBatchId={dose.batchId}
+          noBatch={
+            returns ? tr('forms.noBatchReturns', { amount: taken }) : undefined
+          }
+          deductHint={
+            draft.batchId &&
+            !deducts(draft.batchId) &&
+            countedLater(draft.batchId)
+              ? tr('forms.countedHint')
+              : returns && !draft.deduct
+                ? tr('forms.notDeductedReturns', { amount: taken })
+                : undefined
+          }
+        />
+      )}
       <Field
         label={tr('forms.correctionReason')}
         value={reason}
         onChange={setReason}
-        multiline
       />
-      {dose.deductStock && (
-        <Toggle
-          label={tr('forms.returnStock')}
-          hint={tr('forms.returnStockHint')}
-          value={returnStock}
-          onChange={setReturn}
-        />
-      )}
+      <Copy muted size={13}>
+        {remove ? tr('forms.voidNotice') : tr('forms.correctionNotice')}
+      </Copy>
     </FormDialog>
   );
 }

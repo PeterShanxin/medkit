@@ -9,6 +9,8 @@ export const cabinet = {
   strength: '{amount} {unit} / {per}',
   ingredientCount: '{count} ingredients',
   expiredStock: 'Expired stock',
+  partExpired: '{amount} of it expired',
+  expiresOn: 'Expires {date}',
   checkExpiry: 'Check expiry',
   outOfStock: 'Out of stock',
   noMatches: 'No matching medicines',

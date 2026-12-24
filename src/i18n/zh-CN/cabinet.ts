@@ -13,6 +13,8 @@ export const cabinet: Messages = {
   strength: '{amount} {unit} / {per}',
   ingredientCount: '{count} 种成分',
   expiredStock: '有过期库存',
+  partExpired: '其中 {amount} 已过期',
+  expiresOn: '有效期至 {date}',
   checkExpiry: '需核对有效期',
   outOfStock: '已无库存',
   noMatches: '没有找到相符的药品',

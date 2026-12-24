@@ -13,10 +13,18 @@ export const today = {
   medicine: 'medicine',
   medicines: 'medicines',
   noAlerts: 'No expiry or stock alerts in your recorded batches.',
+  moreAlerts: 'Show all {count}',
+  installTitle: 'Keep MedKit on your Home Screen',
+  installNew:
+    'Tap Share, then Add to Home Screen, and open MedKit from its icon. In Safari alone, records can be deleted after seven days without a visit.',
+  installRead: 'Got it',
+  installRecords:
+    'In Safari, your records can be deleted after seven days without a visit. Export them in Settings to have a copy.',
   emptyCabinet:
     'Names, ingredients, stock, and expiry. Ready when you need them.',
   viewAll: 'View all',
   record: 'Record',
+  recordedToday: 'Recorded today: {times}',
   noPlans: 'No active plans',
   noPlansDetail:
     'Keep your instructions here. Record doses separately when you take them.',

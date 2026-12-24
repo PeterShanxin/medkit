@@ -37,6 +37,7 @@ export function HistoryScreen() {
   const [correction, setCorrection] = useState<Dose | null>(null);
   if (!state) return null;
   const entries = healthTimeline(state, i18n, selected || undefined);
+  const row = t.width >= 1200;
   return (
     <>
       <PageHeading
@@ -49,94 +50,94 @@ export function HistoryScreen() {
           onPress={() => setAdding(true)}
         />
       </PageHeading>
-      <View
-        style={{ flexDirection: t.width >= 1200 ? 'row' : 'column', gap: 32 }}
-      >
-        <View style={{ flex: 0.9, gap: 16 }}>
-          <SectionTitle title={tr('history.episodes')} />
-          {state.episodes.length ? (
-            [...state.episodes].reverse().map((episode) => (
-              <Panel
-                key={episode.id}
-                style={{
-                  backgroundColor: episode.resolvedAt ? t.surface : t.soft,
-                }}
-              >
-                <Copy
-                  size={11}
-                  weight="medium"
+      <View style={{ flexDirection: row ? 'row' : 'column', gap: 32 }}>
+        {(row || !!state.episodes.length || !entries.length) && (
+          <View style={[{ gap: 16 }, row && { flex: 0.9 }]}>
+            <SectionTitle title={tr('history.episodes')} />
+            {state.episodes.length ? (
+              [...state.episodes].reverse().map((episode) => (
+                <Panel
+                  key={episode.id}
                   style={{
-                    letterSpacing: language === 'en' ? 0.8 : 0,
-                    color: episode.resolvedAt ? t.muted : t.accent,
+                    backgroundColor: episode.resolvedAt ? t.surface : t.soft,
                   }}
                 >
-                  {episode.resolvedAt
-                    ? tr('history.recovered')
-                    : tr('history.active')}
-                </Copy>
-                <Copy size={24} weight="display" style={{ marginTop: 12 }}>
-                  {episode.title}
-                </Copy>
-                <Copy muted size={12} style={{ marginTop: 8 }}>
-                  {episode.resolvedAt
-                    ? tr('history.dates', {
-                        start: date(episode.onsetAt),
-                        end: date(episode.resolvedAt),
-                      })
-                    : tr('history.ongoing', { start: date(episode.onsetAt) })}
-                </Copy>
-                {!!episode.notes && (
-                  <Copy size={13} style={{ marginTop: 14 }}>
-                    {episode.notes}
+                  <Copy
+                    size={12}
+                    weight="medium"
+                    style={{
+                      letterSpacing: language === 'en' ? 0.8 : 0,
+                      color: episode.resolvedAt ? t.muted : t.accent,
+                    }}
+                  >
+                    {episode.resolvedAt
+                      ? tr('history.recovered')
+                      : tr('history.active')}
                   </Copy>
-                )}
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    flexWrap: 'wrap',
-                    gap: 4,
-                    marginTop: 16,
-                  }}
-                >
-                  {!episode.resolvedAt && (
-                    <>
-                      <Button
-                        label={tr('common.updateSymptoms')}
-                        kind="secondary"
-                        small
-                        onPress={() => setObserve(episode)}
-                      />
-                      <Button
-                        label={tr('common.markRecovered')}
-                        kind="quiet"
-                        small
-                        onPress={() => setResolve(episode)}
-                      />
-                    </>
+                  <Copy size={24} weight="display" style={{ marginTop: 12 }}>
+                    {episode.title}
+                  </Copy>
+                  <Copy muted size={12} style={{ marginTop: 8 }}>
+                    {episode.resolvedAt
+                      ? tr('history.dates', {
+                          start: date(episode.onsetAt),
+                          end: date(episode.resolvedAt),
+                        })
+                      : tr('history.ongoing', { start: date(episode.onsetAt) })}
+                  </Copy>
+                  {!!episode.notes && (
+                    <Copy size={13} style={{ marginTop: 14 }}>
+                      {episode.notes}
+                    </Copy>
                   )}
-                  <Button
-                    label={tr('history.consultation')}
-                    kind="quiet"
-                    small
-                    onPress={() => setConsult(episode)}
-                  />
-                  <Button
-                    label={tr('history.viewTimeline')}
-                    kind="quiet"
-                    small
-                    onPress={() => setSelected(episode.id)}
-                  />
-                </View>
-              </Panel>
-            ))
-          ) : (
-            <Empty
-              title={tr('history.noEpisodes')}
-              detail={tr('history.noEpisodesDetail')}
-            />
-          )}
-        </View>
-        <View style={{ flex: 1.2 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      flexWrap: 'wrap',
+                      gap: 4,
+                      marginTop: 16,
+                    }}
+                  >
+                    {!episode.resolvedAt && (
+                      <>
+                        <Button
+                          label={tr('common.updateSymptoms')}
+                          kind="secondary"
+                          small
+                          onPress={() => setObserve(episode)}
+                        />
+                        <Button
+                          label={tr('common.markRecovered')}
+                          kind="quiet"
+                          small
+                          onPress={() => setResolve(episode)}
+                        />
+                      </>
+                    )}
+                    <Button
+                      label={tr('history.consultation')}
+                      kind="quiet"
+                      small
+                      onPress={() => setConsult(episode)}
+                    />
+                    <Button
+                      label={tr('history.viewTimeline')}
+                      kind="quiet"
+                      small
+                      onPress={() => setSelected(episode.id)}
+                    />
+                  </View>
+                </Panel>
+              ))
+            ) : (
+              <Empty
+                title={tr('history.noEpisodes')}
+                detail={tr('history.noEpisodesDetail')}
+              />
+            )}
+          </View>
+        )}
+        <View style={row && { flex: 1.2 }}>
           <View style={{ marginBottom: 24 }}>
             <Choice
               label={tr('history.timeline')}

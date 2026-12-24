@@ -7,6 +7,7 @@ import { Button, Copy, Empty, FormDialog, Panel } from '../components';
 import { DoseForm } from '../forms/DoseForm';
 import { PlanForm } from '../forms/PlanForm';
 import { useI18n } from '../language';
+import { RecordedToday } from '../RecordedToday';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
 import { useTheme } from '../theme';
@@ -58,6 +59,7 @@ export function PlansScreen() {
                       ? tr('common.asNeeded')
                       : list(plan.times)}
                   </Copy>
+                  <RecordedToday plan={plan} />
                 </View>
                 <Copy size={12} weight="medium" style={{ color: t.accent }}>
                   {plan.status === 'active' &&

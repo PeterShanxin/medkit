@@ -117,6 +117,41 @@ export function inventoryAlerts(
     });
 }
 
+const soon = 90;
+
+/** Batches in use that expire within three months. The first to expire comes first. */
+export function expiringSoon(state: State, today = localDate()) {
+  const limit = new Date(`${today}T12:00:00Z`);
+  limit.setUTCDate(limit.getUTCDate() + soon);
+  const last = limit.toISOString().slice(0, 10);
+  const inUse = new Set(
+    state.medicines.filter((item) => !item.archived).map((item) => item.id),
+  );
+  return state.batches
+    .filter(
+      (batch): batch is typeof batch & { expiresOn: string } =>
+        !batch.discarded &&
+        batch.quantity > 0 &&
+        inUse.has(batch.medicineId) &&
+        !!batch.expiresOn &&
+        batch.expiresOn >= today &&
+        batch.expiresOn <= last,
+    )
+    .sort((a, b) => a.expiresOn.localeCompare(b.expiresOn));
+}
+
+/** Doses of a plan that are recorded for today, the first one first. */
+export function dosesToday(state: State, planId: string, today = localDate()) {
+  return state.doses
+    .filter(
+      (dose) =>
+        dose.regimenId === planId &&
+        !dose.voidedAt &&
+        localDate(dose.at) === today,
+    )
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
 export function activeMedications(state: State, today = localDate()) {
   return state.regimens.filter(
     (plan) =>
