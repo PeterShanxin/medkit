@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -12,8 +12,10 @@ import {
   grantReader,
   writeGrant,
 } from '../integrations/mcp/grants';
+import { dayFor, dayInput } from '../integrations/mcp/day';
 import { createMcpServer } from '../integrations/mcp/server';
-import { fixture, now } from './fixtures';
+import { fixture, mutate, now } from './fixtures';
+import { withZone } from './zones';
 
 function grantFixture() {
   return createGrant(
@@ -22,6 +24,115 @@ function grantFixture() {
     '2099-01-01T00:00:00.000Z',
   );
 }
+
+describe('the date that an assistant reads', () => {
+  withZone('UTC');
+  afterEach(() => vi.useRealTimers());
+  it('is the date where the user is, and the answer names it', async () => {
+    // 24 December, 07:30 in Singapore. The server still has 23 December.
+    vi.useFakeTimers({
+      now: Date.parse('2026-12-23T23:30:00.000Z'),
+      toFake: ['Date'],
+    });
+    const { state, medicineId } = fixture();
+    state.batches[0]!.expiresOn = '2026-12-23';
+    const records = mutate(state, {
+      type: 'regimen.add',
+      id: randomUUID(),
+      data: {
+        medicineId,
+        amount: 1,
+        unit: 'tablet',
+        instructions: 'Synthetic plan',
+        kind: 'as-needed',
+        times: [],
+        startOn: '2026-12-24',
+        endOn: null,
+        source: 'user',
+        episodeId: null,
+      },
+    });
+    const server = createMcpServer(async () => ({
+      state: records,
+      snapshotAt: now,
+    }));
+    const client = new Client({ name: 'test', version: '1' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const read = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError).not.toBe(true);
+      return result.structuredContent as { data: any; limitations: string };
+    };
+    try {
+      for (const [timeZone, date, plans, expired] of [
+        ['Asia/Singapore', '2026-12-24', 1, 10],
+        ['Pacific/Kiritimati', '2026-12-24', 1, 10],
+        ['America/Los_Angeles', '2026-12-23', 0, 0],
+        [undefined, '2026-12-23', 0, 0],
+      ] as const) {
+        const args = timeZone ? { timeZone } : {};
+        const active = await read('get_active_medications', args);
+        expect(active.data).toHaveLength(plans);
+        const summary = await read('get_medication_context_summary', args);
+        expect(summary.data.activePlans).toHaveLength(plans);
+        const alerts = await read('get_inventory_alerts', args);
+        for (const list of [alerts.data, summary.data.alerts])
+          expect(
+            list.some((alert: { kind: string }) => alert.kind === 'expired'),
+          ).toBe(expired > 0);
+        const all = await read('list_medicines', args);
+        const found = await read('search_medicines', {
+          ...args,
+          query: 'Example',
+        });
+        for (const answer of [all, found])
+          expect(answer.data[0].inventory.expired).toBe(expired);
+        for (const answer of [active, summary, alerts, all, found]) {
+          expect(answer.limitations).toContain(
+            `use ${date}, today in ${timeZone ?? 'UTC'}`,
+          );
+          expect(answer.limitations).toContain('No output establishes');
+          expect(answer.limitations.includes('no timeZone was sent')).toBe(
+            !timeZone,
+          );
+        }
+      }
+      const doses = await read('get_recent_doses', {});
+      expect(doses.limitations).not.toContain('today in');
+      // BST would mean Bangladesh, and Etc/GMT+8 is eight hours behind UTC.
+      for (const timeZone of ['Singapore time', 'BST', 'Etc/GMT+8', '']) {
+        const wrong = await client.callTool({
+          name: 'list_medicines',
+          arguments: { timeZone },
+        });
+        expect(wrong.isError).toBe(true);
+        expect(JSON.stringify(wrong.content)).toContain('IANA time zone');
+      }
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+});
+
+it('answers on a computer that has no valid time zone', () => {
+  const before = process.env.TZ;
+  try {
+    process.env.TZ = '';
+    expect(dayFor(undefined, new Date('2026-12-23T12:00:00Z'))).toMatchObject({
+      today: '2026-12-23',
+      note: expect.stringContaining('on the computer that runs MedKit'),
+    });
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+});
+it('knows every time zone that a person can choose', () => {
+  for (const timeZone of Intl.supportedValuesOf('timeZone'))
+    expect(dayInput.timeZone.safeParse(timeZone).success, timeZone).toBe(true);
+});
 
 describe('MCP authorization', () => {
   it('rejects missing, wrong, expired, revoked, and insufficient credentials', () => {

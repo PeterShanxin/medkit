@@ -14,6 +14,7 @@ import {
   assessRecords,
   duplicateIngredients,
 } from '../src/application/advisor';
+import { describeChange } from '../src/application/connected/changes';
 import { english } from '../src/i18n';
 import { createDemo } from '../src/application/demo';
 import { fixture, medicineInput, mutate, now } from './fixtures';
@@ -67,6 +68,44 @@ describe('inventory and consumption', () => {
         (alert) => alert.kind === 'low-stock',
       ),
     ).toHaveLength(1);
+  });
+  it('shows the owner the same rounded amounts that it saves', () => {
+    const { state, batchId, dose } = fixture();
+    state.batches[0]!.quantity = 0.7999999999999999;
+    const amounts = [
+      describeChange(
+        {
+          kind: 'adjust_stock',
+          batchId,
+          quantity: 0.1 + 0.2,
+          reason: 'Counted',
+        },
+        state,
+        english,
+      ),
+      describeChange(
+        { kind: 'record_dose', dose: dose(0.1 + 0.2).data },
+        state,
+        english,
+      ),
+      describeChange(
+        {
+          kind: 'add_batch',
+          batch: {
+            medicineId: state.medicines[0]!.id,
+            quantity: 0.1 + 0.2,
+            expiresOn: null,
+            acquiredOn: null,
+            location: '',
+            lowStockAt: 0.1 + 0.2,
+          },
+        },
+        state,
+        english,
+      ),
+    ];
+    expect(JSON.stringify(amounts)).toContain('0.3 tablet');
+    expect(JSON.stringify(amounts)).not.toMatch(/\d\.\d{4}/);
   });
   it('refuses a dose that is too small to change the stock', () => {
     const { state, dose } = fixture();
