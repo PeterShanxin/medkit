@@ -32,9 +32,32 @@ jobs:
             playwright-report/
           if-no-files-found: ignore
           retention-days: 7
+  browsers:
+    # The main journeys in the engines of Safari and Firefox, next to the full run in Chromium.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web
+      - run: npx playwright install --with-deps webkit firefox
+      - run: npm run test:e2e:browsers
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: failure()
+        with:
+          name: synthetic-safari-firefox-evidence
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
   release:
     # Cloudflare deploys the production branch. Only commits that pass every check reach it.
-    needs: verify
+    needs: [verify, browsers]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
