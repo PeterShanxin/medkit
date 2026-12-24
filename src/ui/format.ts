@@ -37,15 +37,20 @@ export function parseDateTimeInput(typed: string): string {
   return latestReading(date, value).toISOString();
 }
 /** A clock that goes back shows some times twice. This takes the last one that has passed. */
-function latestReading(first: Date, value: string): Date {
+function latestReading(date: Date, value: string): Date {
   const day = 24 * 60 * 60_000;
-  const offset = (time: number) => new Date(time).getTimezoneOffset();
-  const back = offset(first.getTime() + day) - offset(first.getTime() - day);
-  if (back <= 0) return first;
-  const second = new Date(first.getTime() + back * 60_000);
-  return formatDateTimeInput(second) === value && second.getTime() <= Date.now()
-    ? second
-    : first;
+  const time = date.getTime();
+  const offset = (at: number) => new Date(at).getTimezoneOffset();
+  const back = (offset(time + day) - offset(time - day)) * 60_000;
+  if (back <= 0) return date;
+  // Engines may read the text as either of the two times.
+  const readings = [time + back, time, time - back]
+    .map((at) => new Date(at))
+    .filter((reading) => formatDateTimeInput(reading) === value);
+  return (
+    readings.find((reading) => reading.getTime() <= Date.now()) ??
+    readings.at(-1)!
+  );
 }
 /**
  * The person's own date decides. A server cannot know it and only refuses a date that has

@@ -6,11 +6,8 @@ import { emptyState, type State } from '../src/domain/model';
 import { medicineStock } from '../src/application/queries';
 import { transition } from '../src/domain/transition';
 import { medicineInput } from './fixtures';
-import { check, type Random } from './random';
+import { check, runs, type Random } from './random';
 import { withZone, zones } from './zones';
-
-/** Raise this for a longer search, for example MEDKIT_RANDOM_RUNS=10000. */
-const runs = Number(process.env.MEDKIT_RANDOM_RUNS ?? 60);
 
 /** Numbers pick a record by position, so a step still means something after others are removed. */
 type Step =
@@ -21,7 +18,7 @@ type Step =
   | { do: 'count'; batch: number; amount: number }
   | { do: 'details'; batch: number; days: number }
   | { do: 'discard'; batch: number }
-  | { do: 'plan'; medicine: number; scheduled: boolean }
+  | { do: 'plan'; medicine: number; scheduled: boolean; amount: number }
   | { do: 'plan status'; plan: number; status: PlanStatus }
   | {
       do: 'dose';
@@ -76,7 +73,12 @@ function steps(random: Random): Step[] {
       case 7:
         return { do: 'discard', batch: any };
       case 8:
-        return { do: 'plan', medicine: any, scheduled: random.chance(0.6) };
+        return {
+          do: 'plan',
+          medicine: any,
+          scheduled: random.chance(0.6),
+          amount,
+        };
       case 9:
         return {
           do: 'plan status',
@@ -140,6 +142,7 @@ interface Ledger {
     medicine: number;
     strength: number;
     scheduled: boolean;
+    amount: number;
     status: PlanStatus;
   }[];
   doses: { id: string; batch: number | null; took: number; voided: boolean }[];
@@ -266,7 +269,7 @@ function runSteps(start: string, list: Step[]) {
             id,
             data: {
               medicineId: medicine.id,
-              quantity: step.amount / 1000,
+              quantity: asSum(step.amount),
               expiresOn: dateFrom(now, step.days),
               acquiredOn: dateFrom(now, step.days),
               location: '',
@@ -334,7 +337,7 @@ function runSteps(start: string, list: Step[]) {
             id,
             data: {
               medicineId: medicine.id,
-              amount: 1,
+              amount: asSum(step.amount),
               unit: medicine.unit,
               instructions: 'Synthetic plan',
               kind: step.scheduled ? 'scheduled' : 'as-needed',
@@ -345,10 +348,11 @@ function runSteps(start: string, list: Step[]) {
               episodeId: null,
             },
           },
-          !medicine.archived,
+          !medicine.archived && step.amount > 0,
           () =>
             plans.push({
               id,
+              amount: step.amount,
               medicine: index,
               strength: medicine.strength,
               scheduled: step.scheduled,
@@ -539,6 +543,9 @@ function runSteps(start: string, list: Step[]) {
         left / 1000,
         discarded,
       ]),
+    );
+    expect(state.regimens.map((item) => [item.id, item.amount])).toEqual(
+      ledger.plans.map((item) => [item.id, item.amount / 1000]),
     );
     expect(state.doses.map((dose) => [dose.id, dose.amount])).toEqual(
       ledger.doses.map((dose) => [dose.id, dose.took / 1000]),

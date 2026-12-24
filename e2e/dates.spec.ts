@@ -81,7 +81,24 @@ test('a flight to another time zone changes the date of an open page', async ({
   await addMedicine(page, '2026-12-23');
   await openMedicine(page);
   await expect(page.getByText('Expired', { exact: true })).toBeVisible();
+  const add = page.getByRole('button', { name: 'Add batch', exact: true });
+  await add.click();
+  await page.getByLabel('Quantity (tablet)', { exact: true }).fill('3');
+  await add.last().click();
+  await expect(
+    page.getByRole('button', { name: 'Adjust batch 2' }),
+  ).toBeVisible();
   await land('America/Los_Angeles');
   await page.clock.fastForward('01:00');
-  await expect(page.getByText('In cabinet', { exact: true })).toBeVisible();
+  await expect(page.getByText('Expired', { exact: true })).toBeHidden();
+  // The second batch was acquired on 24 December, which is tomorrow here.
+  await page.getByRole('button', { name: 'Edit batch 2', exact: true }).click();
+  await expect(
+    page.getByLabel('Acquisition date (optional)', { exact: true }),
+  ).toHaveValue('2026-12-24');
+  await page
+    .getByLabel('Storage location', { exact: true })
+    .fill('Travel case');
+  await page.getByRole('button', { name: 'Save batch', exact: true }).click();
+  await expect(page.getByText('Travel case', { exact: true })).toBeVisible();
 });

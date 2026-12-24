@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { localDate } from '../domain/model';
 
-const read = () => `${localDate()} ${new Date().getTimezoneOffset()}`;
+const read = () =>
+  [
+    localDate(),
+    new Date().getTimezoneOffset(),
+    // Two zones can agree today and still differ for an event in winter.
+    Intl.DateTimeFormat().resolvedOptions().timeZone,
+  ].join(' ');
 
 /** Changes at midnight, after a flight to another time zone, and with daylight saving time. */
 export function useDeviceDay(): string {

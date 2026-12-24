@@ -10,10 +10,7 @@ import type { State } from '../src/domain/model';
 import { UserError } from '../src/i18n';
 import { ConnectedService } from '../src/storage/connected-client';
 import { fixture } from './fixtures';
-import { check, type Random } from './random';
-
-/** Raise this for a longer search, for example MEDKIT_RANDOM_RUNS=10000. */
-const runs = Number(process.env.MEDKIT_RANDOM_RUNS ?? 60);
+import { check, runs, type Random } from './random';
 
 /** Numbers pick a record by position, so a step still means something after others are removed. */
 type Form =

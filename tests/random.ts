@@ -1,3 +1,8 @@
+/** Raise this for a longer search, for example MEDKIT_RANDOM_RUNS=5000. */
+export const runs = Number(process.env.MEDKIT_RANDOM_RUNS ?? 60);
+if (!Number.isInteger(runs) || runs < 1)
+  throw new Error('Set MEDKIT_RANDOM_RUNS to a whole number above zero.');
+
 /** A small seeded generator (mulberry32), so a failing run can be repeated. */
 export function seeded(seed: number) {
   let value = seed >>> 0;

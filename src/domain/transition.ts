@@ -154,6 +154,7 @@ function apply(state: State, command: Command, now: string) {
       state.batches.push({
         ...command.data,
         quantity: roundQuantity(command.data.quantity),
+        lowStockAt: roundQuantity(command.data.lowStockAt),
         id: command.id,
         discarded: false,
         createdAt: now,
@@ -164,7 +165,9 @@ function apply(state: State, command: Command, now: string) {
       if (batch.discarded) throw new DomainError('error.editDiscardedBatch');
       if (command.data.acquiredOn && command.data.acquiredOn > latestDate(now))
         throw new DomainError('error.acquiredInFuture');
-      Object.assign(batch, command.data);
+      Object.assign(batch, command.data, {
+        lowStockAt: roundQuantity(command.data.lowStockAt),
+      });
       return;
     }
     case 'batch.adjust': {

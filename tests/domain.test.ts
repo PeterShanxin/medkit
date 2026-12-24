@@ -34,6 +34,40 @@ describe('inventory and consumption', () => {
     expect(taken.batches[0]!.quantity).toBe(0);
     expect(taken.doses[0]!.amount).toBe(0.3);
   });
+  it('takes the last of a batch that was stored with a rounding error', () => {
+    const { state, dose } = fixture();
+    state.batches[0]!.quantity = 0.7999999999999999;
+    const taken = mutate(state, dose(0.8));
+    expect(taken.batches[0]!.quantity).toBe(0);
+  });
+  it('warns about low stock when the threshold carries a rounding error', () => {
+    const { state, medicineId, batchId } = fixture();
+    // 0.1 + 0.7 is 0.7999999999999999.
+    const details = {
+      expiresOn: null,
+      acquiredOn: null,
+      location: '',
+      lowStockAt: 0.1 + 0.7,
+    };
+    const added = mutate(state, {
+      type: 'batch.add',
+      id: randomUUID(),
+      data: { ...details, medicineId, quantity: 0.8 },
+    });
+    const updated = mutate(added, {
+      type: 'batch.update',
+      id: batchId,
+      data: details,
+    });
+    expect(updated.batches.map((batch) => batch.lowStockAt)).toEqual([
+      0.8, 0.8,
+    ]);
+    expect(
+      inventoryAlerts(updated, english, '2026-11-09').filter(
+        (alert) => alert.kind === 'low-stock',
+      ),
+    ).toHaveLength(1);
+  });
   it('refuses a dose that is too small to change the stock', () => {
     const { state, dose } = fixture();
     expect(() => mutate(state, dose(1e-9))).toThrow('greater than zero');

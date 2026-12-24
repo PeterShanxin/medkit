@@ -320,5 +320,6 @@ export function latestDate(at: string): string {
 }
 
 export function roundQuantity(value: number): number {
-  return Math.round(value * 1000) / 1000;
+  // Adding 0 turns -0 into 0.
+  return Math.round(value * 1000) / 1000 + 0;
 }
