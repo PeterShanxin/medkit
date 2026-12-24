@@ -314,6 +314,11 @@ export function localDate(at: string | Date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
+/** The latest date that has begun anywhere: some islands are 14 hours ahead of UTC. */
+export function latestDate(at: string): string {
+  return new Date(Date.parse(at) + 14 * 60 * 60_000).toISOString().slice(0, 10);
+}
+
 export function roundQuantity(value: number): number {
   return Math.round(value * 1000) / 1000;
 }

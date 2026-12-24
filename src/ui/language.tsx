@@ -14,6 +14,7 @@ import {
   type Language,
   type Localizer,
 } from '../i18n';
+import { useDeviceDay } from './clock';
 import {
   applyLanguage,
   deviceLanguages,
@@ -31,6 +32,8 @@ interface LanguageContext {
   /** The medication card and the summary. Null follows the app. */
   documentChosen: Language | null;
   chooseForDocuments(language: Language | null): void;
+  /** The device's date and time zone. A change shows everything with text again. */
+  day: string;
 }
 const Context = createContext<LanguageContext>({
   i18n: english,
@@ -38,6 +41,7 @@ const Context = createContext<LanguageContext>({
   choose: () => {},
   documentChosen: null,
   chooseForDocuments: () => {},
+  day: '',
 });
 
 const readSettings = () => {
@@ -56,6 +60,7 @@ export function LanguageProvider({ children }: PropsWithChildren) {
   const [settings, setSettings] = useState(readSettings);
   const { chosen, documentChosen, device } = settings;
   const language = chosen ?? device;
+  const day = useDeviceDay();
   useEffect(() => watchLanguageSettings(() => setSettings(readSettings())), []);
   useEffect(() => applyLanguage(language, chosen), [language, chosen]);
   const value = useMemo(
@@ -71,8 +76,9 @@ export function LanguageProvider({ children }: PropsWithChildren) {
         saveLanguageSetting('document-language', next);
         setSettings((current) => ({ ...current, documentChosen: next }));
       },
+      day,
     }),
-    [language, chosen, documentChosen],
+    [language, chosen, documentChosen, day],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

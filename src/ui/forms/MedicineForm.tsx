@@ -19,7 +19,12 @@ import {
   Toggle,
   TwoColumns,
 } from '../components';
-import { editList, parseNumberInput, plainInput } from '../format';
+import {
+  editList,
+  parseAcquiredOn,
+  parseNumberInput,
+  plainInput,
+} from '../format';
 import { useI18n } from '../language';
 import { useRecords, uuid } from '../store';
 
@@ -369,7 +374,7 @@ export function BatchForm({
         if (!low.trim()) throw userError('error.enterThreshold');
         const data = {
           expiresOn: plainInput(expiry) || null,
-          acquiredOn: plainInput(acquired) || null,
+          acquiredOn: parseAcquiredOn(acquired, batch?.acquiredOn),
           location,
           lowStockAt: parseNumberInput(low),
         };

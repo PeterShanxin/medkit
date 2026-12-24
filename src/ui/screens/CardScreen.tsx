@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { router } from 'expo-router';
 import { ArrowLeft, Download } from 'lucide-react-native';
-import { AppState, Image, Platform, View } from 'react-native';
+import { Image, Platform, View } from 'react-native';
 import { imagePdf, type PdfPage } from '../../application/image-pdf';
 import {
   medicationCard,
@@ -14,7 +14,7 @@ import { drawCard } from '../card/draw';
 import { Button, Choice, Copy, Notice, Panel, Toggle } from '../components';
 import { PageHeading } from '../Shell';
 import { errorMessage, message as text, type Message } from '../../i18n';
-import { useDocumentI18n, useI18n } from '../language';
+import { useDocumentI18n, useI18n, useLanguageSettings } from '../language';
 import { DocumentLanguageChoice } from '../LanguageChoice';
 import { useRecords } from '../store';
 import { useTheme } from '../theme';
@@ -38,20 +38,9 @@ export function CardScreen() {
   const [drawn, setDrawn] = useState<DrawnCard | null>(null);
   const [error, setError] = useState<Message | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
-  const [today, setToday] = useState(() => localDate());
-  // The period and expiry warnings depend on the date, so a card left open
-  // overnight is made again.
-  useEffect(() => {
-    const update = () => setToday(localDate());
-    const timer = setInterval(update, 30_000);
-    const subscription = AppState.addEventListener('change', (status) => {
-      if (status === 'active') update();
-    });
-    return () => {
-      clearInterval(timer);
-      subscription.remove();
-    };
-  }, []);
+  // The period, times and expiry warnings depend on the date and the time zone, so a
+  // card left open overnight is made again.
+  const { day } = useLanguageSettings();
   // Connected mode reloads the same records every few seconds. Rebuild the card
   // only when a record, an option or the date changes, so the preview stays still.
   const records =
@@ -67,7 +56,7 @@ export function CardScreen() {
       state
         ? medicationCard(state, { taken, home, days: Number(days) }, i18n)
         : null,
-    [records, taken, home, days, today, i18n],
+    [records, taken, home, days, day, i18n],
   );
 
   useEffect(() => {

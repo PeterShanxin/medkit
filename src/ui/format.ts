@@ -1,3 +1,4 @@
+import { dateSchema, localDate } from '../domain/model';
 import { userError } from '../i18n';
 
 /** Splits a typed list. Chinese keyboards enter ， and 、 instead of a comma. */
@@ -33,7 +34,33 @@ export function parseDateTimeInput(typed: string): string {
   const date = new Date(value.replace(' ', 'T'));
   if (Number.isNaN(date.getTime()) || formatDateTimeInput(date) !== value)
     throw userError('error.dateTimeInvalid');
-  return date.toISOString();
+  return latestReading(date, value).toISOString();
+}
+/** A clock that goes back shows some times twice. This takes the last one that has passed. */
+function latestReading(first: Date, value: string): Date {
+  const day = 24 * 60 * 60_000;
+  const offset = (time: number) => new Date(time).getTimezoneOffset();
+  const back = offset(first.getTime() + day) - offset(first.getTime() - day);
+  if (back <= 0) return first;
+  const second = new Date(first.getTime() + back * 60_000);
+  return formatDateTimeInput(second) === value && second.getTime() <= Date.now()
+    ? second
+    : first;
+}
+/**
+ * The person's own date decides. A server cannot know it and only refuses a date that has
+ * not begun anywhere. A saved date stays valid after a flight to an earlier time zone.
+ */
+export function parseAcquiredOn(typed: string, saved?: string | null) {
+  const value = plainInput(typed) || null;
+  if (
+    value &&
+    value !== saved &&
+    dateSchema.safeParse(value).success &&
+    value > localDate()
+  )
+    throw userError('error.acquiredInFuture');
+  return value;
 }
 export function tryDateTime(value: string): string | null {
   try {

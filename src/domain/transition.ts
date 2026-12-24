@@ -8,7 +8,7 @@ import type { ErrorKey } from '../i18n';
 import { validateState } from './invariants';
 import {
   idSchema,
-  localDate,
+  latestDate,
   roundQuantity,
   snapshot,
   timestampSchema,
@@ -136,7 +136,7 @@ function apply(state: State, command: Command, now: string) {
     }
     case 'batch.add':
       availableMedicine(state, command.data.medicineId);
-      if (command.data.acquiredOn && command.data.acquiredOn > localDate(now))
+      if (command.data.acquiredOn && command.data.acquiredOn > latestDate(now))
         throw new DomainError('error.acquiredInFuture');
       state.batches.push({
         ...command.data,
@@ -148,7 +148,7 @@ function apply(state: State, command: Command, now: string) {
     case 'batch.update': {
       const batch = find(state.batches, command.id, 'error.batchGone');
       if (batch.discarded) throw new DomainError('error.editDiscardedBatch');
-      if (command.data.acquiredOn && command.data.acquiredOn > localDate(now))
+      if (command.data.acquiredOn && command.data.acquiredOn > latestDate(now))
         throw new DomainError('error.acquiredInFuture');
       Object.assign(batch, command.data);
       return;
