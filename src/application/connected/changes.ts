@@ -18,6 +18,22 @@ export function classificationReading(
     : tr('review.classificationRead', { classification });
 }
 
+/** Shortens text without leaving half of a character that takes two code units. */
+const shorten = (text: string, length: number) =>
+  text.slice(0, length).replace(/[\uD800-\uDBFF]$/, '');
+
+/** The text to store when an assistant adds a medicine. The classification reading always fits. */
+function medicineText(medicine: MedicineChange) {
+  const label = {
+    classification: medicine.classification,
+    classificationSource: shorten(medicine.classificationSource, 500),
+  };
+  const reading = classificationReading(label, english);
+  const room = 4000 - (reading ? reading.length + 1 : 0);
+  const notes = shorten(medicine.notes, room);
+  return { label, notes, stored: [notes, reading].filter(Boolean).join('\n') };
+}
+
 /**
  * Records keep the sentences that MedKit adds itself in English, for every client.
  * This shows them in the reader's language and leaves the person's own text alone.
@@ -48,17 +64,13 @@ export function changeCommands(change: Change, id: () => string): Command[] {
       const medicineId = id();
       // Extracted labels remain unverified even when a model claims verification.
       // The assistant's classification reading is kept in notes for the owner to confirm.
-      const reading = classificationReading(change.medicine, english);
       return [
         {
           type: 'medicine.save',
           id: medicineId,
           data: {
             ...change.medicine,
-            notes: [change.medicine.notes, reading]
-              .filter(Boolean)
-              .join('\n')
-              .slice(0, 4000),
+            notes: medicineText(change.medicine).stored,
             labelChecked: false,
             classification: 'unknown',
             classificationSource: '',
@@ -178,8 +190,9 @@ export function describeChange(
       add('acquired', change.batch.acquiredOn);
       add('location', change.batch.location || notRecorded);
       add('lowStockAt', change.batch.lowStockAt);
-      add('notes', m.notes || none);
-      const reading = classificationReading(m, i18n);
+      const { label, notes } = medicineText(m);
+      add('notes', notes || none);
+      const reading = classificationReading(label, i18n);
       if (reading) add('classification', reading);
       add(
         'verification',

@@ -47,6 +47,7 @@ const savedProposal = ownerReviewSchema.extend({
   commands: z.array(commandSchema),
   requestHash: z.string(),
   requestKey: z.string(),
+  clientId: z.string().optional(),
   undo: z.array(commandSchema).optional(),
   // Set when undo is only correct while no later change touched the records.
   undoVersion: z.number().int().optional(),
@@ -55,9 +56,34 @@ const storedProposal = z.union([
   savedProposal,
   z.object({ pruned: z.literal(true), requestKeyHash: z.string() }),
 ]);
+/** The connection that a request came through. A client gets a new one each time it reconnects. */
+type ClientGrant = { id: string; clientId?: string };
+const wasSaved = (p: z.infer<typeof savedProposal>) =>
+  p.status === 'applied' || p.status === 'undone';
+/** After a client reconnects, a retry must find the change that it already saved. */
+const savedForClient = (
+  p: z.infer<typeof savedProposal>,
+  clientId: string | undefined,
+) => clientId !== undefined && p.clientId === clientId && wasSaved(p);
 const reviewNotAvailable = () =>
   new RequestError(404, 'error.reviewUnavailable');
 const defaultAiWrites: AiWriteSettings = { directSave: true };
+/** An adjustment that was undone does not count. Its undo always follows it directly. */
+function countedAfterDose(state: State, doseId: string, batchId: string) {
+  const recorded = state.audit.findIndex(
+    (entry) => entry.action === 'dose.record' && entry.entityId === doseId,
+  );
+  const counts: State['audit'] = [];
+  for (const entry of state.audit.slice(recorded + 1)) {
+    if (entry.action !== 'batch.adjust' || entry.entityId !== batchId) continue;
+    const undone =
+      entry.reason === english.tr('review.undoReason') &&
+      counts.at(-1)?.quantityBefore === entry.quantityAfter;
+    if (undone) counts.pop();
+    else counts.push(entry);
+  }
+  return counts.length > 0;
+}
 /** The owner's list of requests holds every stored draft. */
 const draftBytes = 100_000;
 /** Assistants stop here, so the owner always has room to undo, correct and add records. */
@@ -137,30 +163,46 @@ export class Records {
   async eraseAudit(subject: string) {
     await this.db.purge(`audit:${subject}`);
   }
-  private async findProposal(namespace: string, requestKey: string) {
+  private async findProposal(
+    namespace: string,
+    grant: ClientGrant,
+    requestId: string,
+  ) {
+    const requestKey = `${grant.id}:${requestId}`;
     const keyHash = hash(requestKey);
+    let own: z.infer<typeof savedProposal> | undefined;
+    let earlier: typeof own;
+    let pruned = false;
     for (const p of await this.db.list(namespace, storedProposal)) {
-      if ('pruned' in p) {
-        if (p.requestKeyHash === keyHash)
-          throw new RequestError(409, 'error.draftExpired');
-      } else if (p.requestKey === requestKey) {
-        return p;
-      }
+      if ('pruned' in p) pruned ||= p.requestKeyHash === keyHash;
+      else if (p.requestKey === requestKey) own = p;
+      else if (
+        savedForClient(p, grant.clientId) &&
+        p.requestKey === `${p.grantId}:${requestId}`
+      )
+        earlier = p;
     }
-    return undefined;
+    const found = own && wasSaved(own) ? own : (earlier ?? own);
+    if (!found && pruned) throw new RequestError(409, 'error.draftExpired');
+    return found;
   }
   async propose(
     subject: string,
     grantId: string,
     clientName: string,
     raw: ProposalInput,
+    clientId?: string,
   ): Promise<Review> {
     const input = proposalInputSchema.parse(raw);
     return await this.db.atomic(async () => {
       const namespace = `proposals:${subject}`;
       const requestKey = `${grantId}:${input.requestId}`;
       const requestHash = hash(JSON.stringify(input));
-      const previous = await this.findProposal(namespace, requestKey);
+      const previous = await this.findProposal(
+        namespace,
+        { id: grantId, clientId },
+        input.requestId,
+      );
       if (previous) {
         if (previous.requestHash !== requestHash)
           throw new RequestError(409, 'error.requestIdDifferent');
@@ -190,6 +232,7 @@ export class Records {
         ).toISOString(),
         clientName,
         grantId,
+        clientId,
         ...mutation,
         version: current.version,
         requestHash,
@@ -228,21 +271,32 @@ export class Records {
   // and the change has an undo. Otherwise this is exactly propose().
   async save(
     subject: string,
-    grant: { id: string; clientName: string; directWrite: boolean },
+    grant: ClientGrant & { clientName: string; directWrite: boolean },
     raw: ProposalInput,
   ): Promise<Review> {
     const input = proposalInputSchema.parse(raw);
     return await this.db.atomic(async () => {
+      const reviewInstead = () =>
+        this.propose(
+          subject,
+          grant.id,
+          grant.clientName,
+          input,
+          grant.clientId,
+        );
       const direct =
         grant.directWrite &&
         (directSaveKinds as readonly string[]).includes(input.change.kind) &&
         (await this.aiWrites(subject)).directSave;
-      if (!direct)
-        return await this.propose(subject, grant.id, grant.clientName, input);
+      if (!direct) return await reviewInstead();
       const namespace = `proposals:${subject}`;
       const requestKey = `${grant.id}:${input.requestId}`;
       const requestHash = hash(JSON.stringify(input));
-      const previous = await this.findProposal(namespace, requestKey);
+      const previous = await this.findProposal(
+        namespace,
+        grant,
+        input.requestId,
+      );
       if (previous) {
         if (previous.requestHash !== requestHash)
           throw new RequestError(409, 'error.requestIdDifferent');
@@ -252,8 +306,7 @@ export class Records {
       const commands = changeCommands(input.change, randomUUID);
       const mutation: Mutation = { operationId: randomUUID(), commands };
       const undo = undoCommands(input.change, commands, current.state);
-      if (!undo)
-        return await this.propose(subject, grant.id, grant.clientName, input);
+      if (!undo) return await reviewInstead();
       const state = applyRecordMutation(current.state, mutation, this.clock());
       assertAssistantRoom(state);
       await this.db.save(subject, state, current.version + 1);
@@ -268,6 +321,7 @@ export class Records {
         expiresAt: this.clock(),
         clientName: grant.clientName,
         grantId: grant.id,
+        clientId: grant.clientId,
         ...mutation,
         version: current.version,
         requestHash,
@@ -291,7 +345,8 @@ export class Records {
       const current = await this.db.records(subject);
       if (p.undoVersion !== undefined && current.version !== p.undoVersion)
         throw new RequestError(409, 'error.undoStockMoved');
-      // A dose's stock can only go back to a batch that still exists; otherwise just void it.
+      // A dose's stock can only go back to a batch that still exists and that nobody counted
+      // after the dose; otherwise just void it.
       const reason = english.tr('review.undoReason');
       const commands = p.undo.map((command): Command => {
         if (command.type === 'batch.adjust') return { ...command, reason };
@@ -299,7 +354,9 @@ export class Records {
         if (!command.returnStock) return { ...command, reason };
         const dose = current.state.doses.find((d) => d.id === command.id);
         const batch = current.state.batches.find((b) => b.id === dose?.batchId);
-        return batch && !batch.discarded
+        return batch &&
+          !batch.discarded &&
+          !countedAfterDose(current.state, command.id, batch.id)
           ? { ...command, reason }
           : { ...command, reason, returnStock: false };
       });
@@ -348,9 +405,18 @@ export class Records {
   async cancelGrant(subject: string, grantId?: string) {
     await this.db.rejectPendingDrafts(`proposals:${subject}`, grantId);
   }
-  async get(subject: string, grantId: string, id: string): Promise<Review> {
+  async get(
+    subject: string,
+    grantId: string,
+    id: string,
+    clientId?: string,
+  ): Promise<Review> {
     const p = await this.db.get(`proposals:${subject}`, id, storedProposal);
-    if (!p || 'pruned' in p || p.grantId !== grantId)
+    if (
+      !p ||
+      'pruned' in p ||
+      (p.grantId !== grantId && !savedForClient(p, clientId))
+    )
       throw reviewNotAvailable();
     return await this.visible(subject, p);
   }
