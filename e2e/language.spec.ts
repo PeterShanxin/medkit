@@ -148,7 +148,7 @@ test.describe('on a Chinese device', () => {
     await page.getByLabel('数量（片）', { exact: true }).fill('２０');
     await page
       .getByLabel('有效期至（选填）', { exact: true })
-      .fill('2099－01－01');
+      .fill('2099-01-01');
     await button(page, '加入药箱').click();
     await open(page, '药箱');
     await button(page, '打开“Panadol 必理痛”').click();
@@ -160,7 +160,7 @@ test.describe('on a Chinese device', () => {
     await page.getByLabel('用量（片）', { exact: true }).fill('１');
     await page
       .getByLabel('时间（本地时间）', { exact: true })
-      .fill('2026-01-02　09：30');
+      .fill('2026-01-02T09:30');
     await button(page, '确认已用药').click();
     await expect(page.getByText('19 片', { exact: true }).last()).toBeVisible();
     await expect(page.getByText('2026年1月2日').first()).toBeVisible();

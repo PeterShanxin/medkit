@@ -17,11 +17,13 @@ import { SummaryForm } from '../forms/SummaryForm';
 import { PageHeading } from '../Shell';
 import { message, type Message } from '../../i18n';
 import { useI18n } from '../language';
+import { useSaved } from '../saved';
 import { useRecords } from '../store';
 import { useTheme } from '../theme';
 
 export function AdvisorScreen() {
   const { state } = useRecords();
+  const { showMessage } = useSaved();
   const t = useTheme();
   const i18n = useI18n();
   const { tr, say } = i18n;
@@ -187,7 +189,11 @@ export function AdvisorScreen() {
         />
       </View>
       {exporting && (
-        <SummaryForm question={question} onClose={() => setExporting(false)} />
+        <SummaryForm
+          question={question}
+          onClose={() => setExporting(false)}
+          onExported={() => showMessage(message('settings.exported'))}
+        />
       )}
     </>
   );

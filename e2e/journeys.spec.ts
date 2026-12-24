@@ -93,6 +93,9 @@ test('inventory, plan, actual dose, recovery, consultation export, and deletion'
   await page.getByRole('link', { name: 'Plans', exact: true }).click();
   await page.getByRole('button', { name: 'Add plan', exact: true }).click();
   await page.getByLabel('Planned amount (tablet)', { exact: true }).fill('1');
+  await page.getByRole('button', { name: 'Save plan', exact: true }).click();
+  await expect(page.getByText('Choose as needed or scheduled.')).toBeVisible();
+  await page.getByRole('button', { name: 'As needed', exact: true }).click();
   await page
     .getByLabel('Instructions', { exact: true })
     .fill('Synthetic test instruction; not medical advice.');
@@ -107,6 +110,7 @@ test('inventory, plan, actual dose, recovery, consultation export, and deletion'
   await page
     .getByRole('button', { name: 'Confirm dose taken', exact: true })
     .click();
+  await expect(page.getByText(/^Recorded today: /)).toBeVisible();
   await openMedicine(page);
   await expect(page.getByText('19 tablet', { exact: true })).toBeVisible();
   await page.reload();

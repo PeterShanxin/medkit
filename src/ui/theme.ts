@@ -5,12 +5,13 @@ import {
   type TextStyle,
 } from 'react-native';
 import { useRecords } from './store';
+import { useTextScale } from './text-scale';
 
 const light = {
   bg: '#F7F8F4',
   surface: '#FFFFFF',
   ink: '#203B31',
-  muted: '#66736C',
+  muted: '#5B6861',
   line: '#E2E7DE',
   accent: '#315D4A',
   onAccent: '#FFFFFF',
@@ -46,12 +47,15 @@ export function useTheme() {
   const isDark =
     preference === 'dark' || (preference === 'system' && system === 'dark');
   const { width } = useWindowDimensions();
+  const scale = useTextScale();
   return {
     ...(isDark ? dark : light),
     isDark,
     wide: width >= 1000,
     compact: width < 600,
     width,
+    /** How much larger than usual the person wants text. */
+    scale,
   };
 }
 

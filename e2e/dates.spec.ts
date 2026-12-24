@@ -71,7 +71,9 @@ test.describe('in Singapore', () => {
 
 test('a flight to another time zone changes the date of an open page', async ({
   page,
+  browserName,
 }) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium can move an open page.');
   const device = await page.context().newCDPSession(page);
   const land = (timezoneId: string) =>
     device.send('Emulation.setTimezoneOverride', { timezoneId });

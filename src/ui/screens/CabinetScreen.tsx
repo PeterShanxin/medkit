@@ -9,7 +9,12 @@ import {
   Plus,
   Search,
 } from 'lucide-react-native';
-import { medicineStock, searchMedicines } from '../../application/queries';
+import {
+  expiringSoon,
+  medicineStock,
+  searchMedicines,
+} from '../../application/queries';
+import { localDate } from '../../domain/model';
 import { Button, Copy, Empty } from '../components';
 import { MedicineForm } from '../forms/MedicineForm';
 import { useI18n } from '../language';
@@ -17,22 +22,25 @@ import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
 import { fontStyle, useTheme } from '../theme';
 
-type Filter = 'all' | 'available' | 'lowStock' | 'expired' | 'archived';
+type Filter =
+  'all' | 'available' | 'expiresSoon' | 'lowStock' | 'expired' | 'archived';
 
 export function CabinetScreen() {
   const { state } = useRecords();
   const t = useTheme();
-  const { tr, quantity } = useI18n();
+  const { tr, quantity, date } = useI18n();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [adding, setAdding] = useState(false);
   if (!state) return null;
+  const soon = expiringSoon(state).map((batch) => batch.medicineId);
   const medicines = searchMedicines(state, query, filter === 'archived').filter(
     (medicine) => {
       const stock = medicineStock(state, medicine.id);
       if (filter === 'archived') return medicine.archived;
       if (medicine.archived) return false;
       if (filter === 'available') return stock.available > 0;
+      if (filter === 'expiresSoon') return soon.includes(medicine.id);
       if (filter === 'expired') return stock.expired > 0;
       if (filter === 'lowStock')
         return state.batches.some(
@@ -44,9 +52,12 @@ export function CabinetScreen() {
       return true;
     },
   );
+  if (filter === 'expiresSoon')
+    medicines.sort((a, b) => soon.indexOf(a.id) - soon.indexOf(b.id));
   const filters: { id: Filter; label: string }[] = [
     { id: 'all', label: tr('cabinet.all') },
     { id: 'available', label: tr('cabinet.available') },
+    { id: 'expiresSoon', label: tr('common.expiresSoon') },
     { id: 'lowStock', label: tr('common.lowStock') },
     { id: 'expired', label: tr('common.expired') },
     { id: 'archived', label: tr('common.archived') },
@@ -87,9 +98,10 @@ export function CabinetScreen() {
           onChangeText={setQuery}
           style={{
             flex: 1,
+            minWidth: 0,
             minHeight: 54,
             ...fontStyle('regular'),
-            fontSize: 15,
+            fontSize: 16 * t.scale,
             color: t.ink,
           }}
         />
@@ -143,6 +155,22 @@ export function CabinetScreen() {
                 batch.quantity <= batch.lowStockAt,
             );
             const ingredient = medicine.ingredients[0];
+            const expiries = state.batches
+              .filter(
+                (batch) =>
+                  batch.medicineId === medicine.id &&
+                  !batch.discarded &&
+                  batch.quantity > 0 &&
+                  batch.expiresOn,
+              )
+              .map((batch) => batch.expiresOn!)
+              .sort();
+            const partExpired =
+              stock.expired > 0 && stock.expired < stock.total;
+            // The date of the medicine that is still good, if there is some.
+            const nextExpiry =
+              expiries.find((expiry) => expiry >= localDate()) ??
+              (partExpired ? undefined : expiries[0]);
             const Icon = ['mL', 'drop'].includes(medicine.unit)
               ? Droplets
               : Pill;
@@ -153,6 +181,7 @@ export function CabinetScreen() {
               >
                 <Pressable
                   accessibilityRole="button"
+                  aria-describedby={`stock-${medicine.id}`}
                   accessibilityLabel={tr('cabinet.open', {
                     medicine: medicine.name,
                   })}
@@ -218,6 +247,7 @@ export function CabinetScreen() {
                     ].join(' · ')}
                   </Copy>
                   <View
+                    id={`stock-${medicine.id}`}
                     style={{
                       flexDirection: 'row',
                       alignItems: 'center',
@@ -226,17 +256,31 @@ export function CabinetScreen() {
                       marginTop: 28,
                     }}
                   >
-                    <Copy size={14} weight="medium">
-                      {quantity(stock.total, medicine.unit)}
-                    </Copy>
+                    <View style={{ flexShrink: 1 }}>
+                      <Copy size={14} weight="medium">
+                        {quantity(stock.total, medicine.unit)}
+                      </Copy>
+                      {partExpired && (
+                        <Copy size={13} style={{ color: t.danger }}>
+                          {tr('cabinet.partExpired', {
+                            amount: quantity(stock.expired, medicine.unit),
+                          })}
+                        </Copy>
+                      )}
+                      {nextExpiry && (
+                        <Copy size={13} muted>
+                          {tr('cabinet.expiresOn', { date: date(nextExpiry) })}
+                        </Copy>
+                      )}
+                    </View>
                     <Copy
-                      size={11}
+                      size={12}
                       style={{
                         color: medicine.archived
                           ? t.muted
                           : stock.expired
                             ? t.danger
-                            : lowStock
+                            : lowStock || soon.includes(medicine.id)
                               ? t.warning
                               : t.muted,
                       }}
@@ -249,9 +293,11 @@ export function CabinetScreen() {
                             ? tr('cabinet.checkExpiry')
                             : stock.total === 0
                               ? tr('cabinet.outOfStock')
-                              : lowStock
-                                ? tr('common.lowStock')
-                                : tr('common.inCabinet')}
+                              : soon.includes(medicine.id)
+                                ? tr('common.expiresSoon')
+                                : lowStock
+                                  ? tr('common.lowStock')
+                                  : tr('common.inCabinet')}
                     </Copy>
                   </View>
                 </Pressable>

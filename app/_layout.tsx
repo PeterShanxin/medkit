@@ -7,6 +7,7 @@ import { DMSans_700Bold } from '@expo-google-fonts/dm-sans/700Bold';
 import { Fraunces_400Regular } from '@expo-google-fonts/fraunces/400Regular';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LanguageProvider } from '../src/ui/language';
+import { SavedProvider } from '../src/ui/saved';
 import { StoreProvider } from '../src/ui/store';
 import { useTheme } from '../src/ui/theme';
 import { Shell, WebOfflineRegistration } from '../src/ui/Shell';
@@ -25,9 +26,11 @@ export default function RootLayout() {
         <StoreProvider>
           <ThemedStatusBar />
           <WebOfflineRegistration />
-          <Shell>
-            <Slot />
-          </Shell>
+          <SavedProvider>
+            <Shell>
+              <Slot />
+            </Shell>
+          </SavedProvider>
         </StoreProvider>
       </LanguageProvider>
     </SafeAreaProvider>

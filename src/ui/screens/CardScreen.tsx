@@ -193,7 +193,7 @@ export function CardScreen() {
             </View>
           </Panel>
           {error && <Notice danger>{say(error)}</Notice>}
-          {message && <Notice>{say(message)}</Notice>}
+          {message && <Notice success>{say(message)}</Notice>}
         </View>
         <View
           style={{

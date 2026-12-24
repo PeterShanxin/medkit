@@ -110,3 +110,16 @@ No production invitations or guest accounts were created. After sign-out, databa
 The same day's navigation follow-up moved invitation management to the first panel in **Settings**, labeled **Invite people**, and removed the redundant signed-in connection-management link from the guide. Source `5bf04ed` was deployed and checked in Edge: the existing host session saw the invitation form in Settings and a single connection-management navigation link on the guide. No invitation or record was created. The existing session was preserved. Verification passed 86 unit/integration and eleven Worker tests, followed by final type/Web-build checks and all sixteen desktop/mobile browser journeys. Browser coverage now exercises invitations from Settings and absence of guest controls there.
 
 The PR follow-up security review identified two additional boundaries: invalid MCP bearer requests created unbounded anonymous audit rows, and a signed-out consent form could adopt another tab's newly signed-in account. Both were reproduced before correction. The HTTP adapter now leaves rejected requests out of persistent anonymous auditing, and approvals require the displayed session or explicit signed-out state to remain unchanged. Verification passed 88 unit/integration and twelve compiled Worker/D1 tests, including invalid-token rejection without audit growth, stale signed-out/session forms, and a real PKCE token exchange bound to the intended key owner. All sixteen desktop/mobile browser journeys also passed after the fixes. No historical records or audit rows were deleted by these fixes.
+
+## Phone use
+
+Executed on 2026-12-24 with synthetic records only.
+
+- The full browser suite passed in Chromium at 1440 × 1000 and 390 × 844, in Playwright's WebKit at the size of an iPhone 15, and in Playwright's Firefox. CI runs the full suite in Chromium and the main journeys (`npm run test:e2e:browsers`) in the other two engines.
+- axe reports no WCAG 2.2 A or AA violations on any page or form, in light and dark. One rule is off: a medicine card has a short accessible name, and its description has the stock and the expiry date.
+- Browser tests cover a keyboard that takes part of the screen, the largest text at 390 and 320 px, a phone on its side, a dose that the browser could not store, a silent and a broken network, and a new version of the app.
+- Simulated users with four roles (an older parent, a carer, a person in a waiting room, and a person with a fever) worked with screenshots and touches only. The first eight sessions found that a wrong amount could only be voided, that a dose of another medicine left the stock unchanged, and that nothing confirmed a saved dose. In eight later sessions, with new users, every dose and every stock was right. One of them saved a scheduled plan as an as-needed plan, so the form now asks for the type.
+
+![A form with the keyboard open, the message after a dose, and the correction form, before and after](screenshots/phone-before-after.png)
+
+Playwright's WebKit is not Safari on an iPhone. The keyboard, the date picker, the share sheet, Dynamic Type, VoiceOver, and the storage of an app on the Home Screen need an iPhone.

@@ -1,9 +1,12 @@
 import { useState } from 'react';
-import { userError } from '../../i18n';
+import { message, UserError, userError } from '../../i18n';
 import { localDate } from '../../domain/model';
 import { Choice, Copy, Field, FormDialog } from '../components';
-import { parseNumberInput, plainInput, splitList } from '../format';
+import { parseNumberInput, plainInput } from '../format';
+import { DateField } from '../fields/DateField';
+import { TimesField } from '../fields/TimesField';
 import { useI18n } from '../language';
+import { useSaved } from '../saved';
 import { useRecords, uuid } from '../store';
 
 export function PlanForm({
@@ -15,14 +18,15 @@ export function PlanForm({
 }) {
   const { tr, unit } = useI18n();
   const { state, run } = useRecords();
+  const { showMessage } = useSaved();
   const medicines = state!.medicines.filter((item) => !item.archived);
   const [selected, setSelected] = useState(
     medicineId ?? medicines[0]?.id ?? '',
   );
   const [amount, setAmount] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [kind, setKind] = useState('as-needed');
-  const [times, setTimes] = useState('08:00');
+  const [kind, setKind] = useState('');
+  const [times, setTimes] = useState(['08:00']);
   const [startOn, setStart] = useState(localDate());
   const [endOn, setEnd] = useState('');
   const [source, setSource] = useState('user');
@@ -35,6 +39,8 @@ export function PlanForm({
       onClose={onClose}
       onSubmit={async (edit) => {
         if (!medicine) throw userError('error.addMedicineFirst');
+        if (!amount.trim()) throw new UserError(message('forms.enterAmount'));
+        if (!kind) throw new UserError(message('forms.choosePlanType'));
         await run(
           [
             {
@@ -46,7 +52,7 @@ export function PlanForm({
                 unit: medicine.unit,
                 instructions,
                 kind: kind as 'scheduled' | 'as-needed',
-                times: kind === 'scheduled' ? splitList(plainInput(times)) : [],
+                times: kind === 'scheduled' ? times.map(plainInput) : [],
                 startOn: plainInput(startOn),
                 endOn: plainInput(endOn) || null,
                 source: source as 'user' | 'clinician',
@@ -56,6 +62,7 @@ export function PlanForm({
           ],
           edit,
         );
+        showMessage(message('shell.savedItem', { name: medicine.name }));
       }}
     >
       <Choice
@@ -78,6 +85,17 @@ export function PlanForm({
         onChange={setAmount}
         keyboard="decimal-pad"
       />
+      <Choice
+        label={tr('forms.planType')}
+        value={kind}
+        startOpen
+        onChange={setKind}
+        options={[
+          { value: 'as-needed', label: tr('common.asNeeded') },
+          { value: 'scheduled', label: tr('common.scheduled') },
+        ]}
+      />
+      {kind === 'scheduled' && <TimesField times={times} onChange={setTimes} />}
       <Field
         label={tr('forms.instructions')}
         value={instructions}
@@ -85,35 +103,15 @@ export function PlanForm({
         placeholder={tr('forms.instructionsPlaceholder')}
         multiline
       />
-      <Choice
-        label={tr('forms.planType')}
-        value={kind}
-        onChange={setKind}
-        options={[
-          { value: 'as-needed', label: tr('common.asNeeded') },
-          { value: 'scheduled', label: tr('common.scheduled') },
-        ]}
-      />
-      {kind === 'scheduled' && (
-        <Field
-          label={tr('forms.times')}
-          value={times}
-          onChange={setTimes}
-          placeholder={tr('forms.timesPlaceholder')}
-          hint={tr('forms.timesHint')}
-        />
-      )}
-      <Field
+      <DateField
         label={tr('forms.startDate')}
         value={startOn}
         onChange={setStart}
-        placeholder={tr('common.dateFormat')}
       />
-      <Field
+      <DateField
         label={tr('forms.endDateOptional')}
         value={endOn}
         onChange={setEnd}
-        placeholder={tr('common.dateFormat')}
       />
       <Choice
         label={tr('forms.instructionSource')}

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react-native';
 import {
   activeMedications,
+  expiringSoon,
   healthTimeline,
   inventoryAlerts,
   recentDoses,
@@ -26,17 +27,21 @@ import {
   ResolveForm,
 } from '../forms/EpisodeForm';
 import { MedicineForm } from '../forms/MedicineForm';
+import { InstallTip } from '../InstallTip';
+import { RecordedToday } from '../RecordedToday';
 import { useI18n } from '../language';
 import { PageHeading } from '../Shell';
 import { useRecords } from '../store';
 import { useTheme } from '../theme';
 import { Timeline } from '../Timeline';
 
+const urgency = ['expired', 'expires-soon', 'low-stock', 'unknown-expiry'];
+
 export function TodayScreen() {
   const { state, setMode, mode } = useRecords();
   const t = useTheme();
   const i18n = useI18n();
-  const { language, tr, list, quantity } = i18n;
+  const { language, tr, list, quantity, date } = i18n;
   const [dialog, setDialog] = useState<'dose' | 'episode' | 'medicine' | null>(
     null,
   );
@@ -46,7 +51,19 @@ export function TodayScreen() {
   if (!state) return null;
   const episodes = state.episodes.filter((episode) => !episode.resolvedAt);
   const plans = activeMedications(state);
-  const alerts = inventoryAlerts(state, i18n);
+  const alerts = [
+    ...inventoryAlerts(state, i18n),
+    ...expiringSoon(state).map((batch) => ({
+      batchId: batch.id,
+      medicineId: batch.medicineId,
+      medicineName: state.medicines.find(
+        (medicine) => medicine.id === batch.medicineId,
+      )!.name,
+      kind: 'expires-soon' as const,
+      detail: `${tr('common.expiresSoon')} · ${tr('cabinet.expiresOn', { date: date(batch.expiresOn) })}`,
+    })),
+  ].sort((a, b) => urgency.indexOf(a.kind) - urgency.indexOf(b.kind));
+  const shownAlerts = alerts.length > 4 ? alerts.slice(0, 3) : alerts;
   const entries = healthTimeline(state, i18n).slice(0, 4);
   const cabinet = state.medicines.filter((medicine) => !medicine.archived);
   const isNew = !cabinet.length && !state.episodes.length;
@@ -68,6 +85,7 @@ export function TodayScreen() {
           )}
         </View>
       </PageHeading>
+      <InstallTip />
       <View
         style={{
           flexDirection: t.width > 1200 ? 'row' : 'column',
@@ -206,7 +224,7 @@ export function TodayScreen() {
             </Copy>
           </View>
           {alerts.length ? (
-            alerts.slice(0, 2).map((alert) => (
+            shownAlerts.map((alert) => (
               <Pressable
                 key={`${alert.batchId}-${alert.kind}`}
                 accessibilityRole="button"
@@ -245,6 +263,14 @@ export function TodayScreen() {
             <Copy muted size={13}>
               {cabinet.length ? tr('today.noAlerts') : tr('today.emptyCabinet')}
             </Copy>
+          )}
+          {alerts.length > shownAlerts.length && (
+            <Button
+              label={tr('today.moreAlerts', { count: alerts.length })}
+              kind="quiet"
+              small
+              onPress={() => router.push('/cabinet')}
+            />
           )}
           {isNew && mode === 'personal' && (
             <View style={{ marginTop: 17 }}>
@@ -303,6 +329,7 @@ export function TodayScreen() {
                       ? tr('common.asNeeded')
                       : list(plan.times)}
                   </Copy>
+                  <RecordedToday plan={plan} />
                 </View>
                 <Button
                   label={tr('today.record')}
@@ -342,7 +369,7 @@ export function TodayScreen() {
             />
           </SectionTitle>
           {entries.length ? (
-            <Timeline entries={entries} />
+            <Timeline entries={entries} doses={state.doses} />
           ) : (
             <Empty
               title={tr('today.noHistory')}

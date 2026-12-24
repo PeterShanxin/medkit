@@ -106,7 +106,7 @@ export function MedicineScreen({ id }: { id: string }) {
           marginBottom: 30,
         }}
       >
-        <Panel style={{ flex: 1 }}>
+        <Panel style={{ flex: t.compact ? undefined : 1 }}>
           <SectionTitle title={tr('medicine.formulation')} />
           {medicine.ingredients.length ? (
             medicine.ingredients.map((item, index) => (
@@ -156,7 +156,9 @@ export function MedicineScreen({ id }: { id: string }) {
             </Copy>
           )}
         </Panel>
-        <Panel style={{ flex: 1, backgroundColor: t.soft }}>
+        <Panel
+          style={{ flex: t.compact ? undefined : 1, backgroundColor: t.soft }}
+        >
           <SectionTitle title={tr('medicine.onHand')} />
           <Copy weight="display" size={48}>
             {stock.total}

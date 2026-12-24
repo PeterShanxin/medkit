@@ -1,5 +1,6 @@
 import { forwardRef, useState, type ComponentRef } from 'react';
 import {
+  Platform,
   Pressable as NativePressable,
   type PressableProps,
   type PressableStateCallbackType,
@@ -15,6 +16,34 @@ type Props = Omit<PressableProps, 'style'> & {
       ) => StyleProp<ViewStyle>);
 };
 
+// i18n-exempt: a media query
+const hoverQuery = '(hover: hover)';
+/** A touch would leave the hover color on, which looks like a selected entry. */
+const canHover = () => Platform.OS !== 'web' || matchMedia(hoverQuery).matches;
+
+/** React Native for Web leaves out accessibilityState, and Space for a checkbox. */
+function webProps({
+  accessibilityRole: role,
+  accessibilityState: state,
+  onPress,
+}: Props) {
+  if (Platform.OS !== 'web') return {};
+  return {
+    'aria-checked': state?.checked,
+    'aria-expanded': state?.expanded,
+    ...(role === 'link'
+      ? { 'aria-current': state?.selected ? 'page' : undefined }
+      : { 'aria-pressed': state?.selected }),
+    ...(role === 'checkbox' && {
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key !== ' ') return;
+        event.preventDefault();
+        onPress?.(event as never);
+      },
+    }),
+  };
+}
+
 export const Pressable = forwardRef<
   ComponentRef<typeof NativePressable>,
   Props
@@ -22,10 +51,11 @@ export const Pressable = forwardRef<
   const [hovered, setHovered] = useState(false);
   return (
     <NativePressable
+      {...webProps(props)}
       {...props}
       ref={ref}
       onHoverIn={(event) => {
-        setHovered(true);
+        setHovered(canHover());
         onHoverIn?.(event);
       }}
       onHoverOut={(event) => {

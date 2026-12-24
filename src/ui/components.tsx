@@ -1,6 +1,14 @@
 import { Pressable } from './interaction';
-import React, { useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
@@ -8,6 +16,7 @@ import {
   ScrollView,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type TextStyle,
   type ViewStyle,
@@ -17,8 +26,20 @@ import { fontStyle, useTheme } from './theme';
 import { formErrorMessage, type Message } from '../i18n';
 import { useI18n } from './language';
 import { hasConnection } from '../storage/connection';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useVisibleArea } from './visible-area';
 import { useRecords, uuid } from './store';
 import type { RecordEdit } from '../application/service';
+
+/** Tells a form that an answer changed, so that an old error does not stay. */
+const Answered = createContext(() => {});
+export function useAnswer<T>(onChange: (value: T) => void) {
+  const answered = useContext(Answered);
+  return (value: T) => {
+    answered();
+    onChange(value);
+  };
+}
 
 export function Copy({
   children,
@@ -28,25 +49,33 @@ export function Copy({
   style,
   selectable,
   heading,
+  largest = Infinity,
 }: React.PropsWithChildren<{
   size?: number;
   muted?: boolean;
   weight?: 'regular' | 'medium' | 'bold' | 'display';
   style?: TextStyle;
   selectable?: boolean;
-  heading?: boolean;
+  /** 2 is a part of a page or a dialog. */
+  heading?: boolean | 2;
+  /** The largest text scale, for text without room to grow. */
+  largest?: number;
 }>) {
   const t = useTheme();
+  // Large text is easy to read already. It grows less, so that words still fit a phone.
+  const growth = (t.scale - 1) * (size < 24 ? 1 : 0.4);
+  const scale = Math.min(1 + growth, largest);
   return (
     <Text
       accessibilityRole={heading ? 'header' : undefined}
+      aria-level={heading === 2 ? 2 : undefined}
       selectable={selectable}
       style={{
         ...fontStyle(weight),
-        fontSize: size,
-        lineHeight: size * 1.45,
         color: muted ? t.muted : t.ink,
         ...style,
+        fontSize: size * scale,
+        lineHeight: (style?.lineHeight ?? size * 1.45) * scale,
       }}
     >
       {children}
@@ -92,6 +121,7 @@ export function Button({
         alignItems: 'center',
         justifyContent: 'center',
         alignSelf: 'flex-start',
+        maxWidth: '100%',
         backgroundColor:
           kind === 'primary'
             ? t.accent
@@ -104,7 +134,7 @@ export function Button({
       })}
     >
       {Icon && <Icon size={17} color={color} strokeWidth={1.8} />}
-      <Copy weight="medium" size={14} style={{ color }}>
+      <Copy weight="medium" size={14} style={{ color, flexShrink: 1 }}>
         {label}
       </Copy>
     </Pressable>
@@ -119,13 +149,14 @@ export function SectionTitle({
     <View
       style={{
         flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 12,
         marginBottom: 18,
       }}
     >
-      <Copy size={20} weight="medium">
+      <Copy heading={2} size={20} weight="medium">
         {title}
       </Copy>
       {children}
@@ -174,6 +205,7 @@ export function Field({
   secure?: boolean;
 }) {
   const t = useTheme();
+  const answer = useAnswer(onChange);
   return (
     <View style={{ gap: 7 }}>
       <Copy size={13} weight="medium">
@@ -183,7 +215,7 @@ export function Field({
         accessibilityLabel={label}
         testID={testID}
         value={value}
-        onChangeText={onChange}
+        onChangeText={answer}
         placeholder={placeholder}
         placeholderTextColor={t.muted}
         multiline={multiline}
@@ -193,7 +225,7 @@ export function Field({
         autoCorrect={!secure}
         style={{
           ...fontStyle('regular'),
-          fontSize: 16,
+          fontSize: 16 * t.scale,
           color: t.ink,
           borderWidth: 1,
           borderColor: t.line,
@@ -218,13 +250,17 @@ export function Choice({
   value,
   options,
   onChange,
+  startOpen = false,
 }: {
   label: string;
   value: string;
   options: { value: string; label: string }[];
   onChange(value: string): void;
+  startOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
+  const trigger = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const answer = useAnswer(onChange);
   const t = useTheme();
   const { tr } = useI18n();
   const chosen =
@@ -236,6 +272,7 @@ export function Choice({
         {label}
       </Copy>
       <Pressable
+        ref={trigger}
         accessibilityRole="button"
         accessibilityLabel={tr('common.labelValue', { label, value: chosen })}
         accessibilityState={{ expanded: open }}
@@ -271,8 +308,10 @@ export function Choice({
               accessibilityRole="button"
               accessibilityLabel={option.label}
               onPress={() => {
-                onChange(option.value);
+                answer(option.value);
                 setOpen(false);
+                // The option disappears, and a keyboard would start again at the top.
+                trigger.current?.focus();
               }}
               style={({ hovered }) => ({
                 padding: 13,
@@ -306,12 +345,13 @@ export function Toggle({
   hint?: string;
 }) {
   const t = useTheme();
+  const answer = useAnswer(onChange);
   return (
     <Pressable
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityState={{ checked: value }}
-      onPress={() => onChange(!value)}
+      onPress={() => answer(!value)}
       style={{
         flexDirection: 'row',
         gap: 12,
@@ -348,9 +388,11 @@ export function Toggle({
 export function Notice({
   children,
   danger = false,
+  success = false,
   action,
 }: React.PropsWithChildren<{
   danger?: boolean;
+  success?: boolean;
   /** Shown on the notice's right, wrapping below the text on narrow screens. */
   action?: React.ReactNode;
 }>) {
@@ -359,7 +401,11 @@ export function Notice({
     <View
       accessibilityRole="alert"
       style={{
-        backgroundColor: danger ? t.dangerBg : t.warningBg,
+        backgroundColor: danger
+          ? t.dangerBg
+          : success
+            ? t.highlight
+            : t.warningBg,
         padding: 14,
         borderRadius: 12,
         flexDirection: 'row',
@@ -371,7 +417,7 @@ export function Notice({
       <Copy
         size={13}
         style={{
-          color: danger ? t.danger : t.warning,
+          color: danger ? t.danger : success ? t.ink : t.warning,
           flexGrow: 1,
           flexShrink: 1,
           flexBasis: 220,
@@ -435,15 +481,45 @@ export function FormDialog({
   const [edit] = useState(() => beginEdit(uuid()));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Message | null>(null);
+  const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
+  const area = useVisibleArea();
+  const window = useWindowDimensions();
+  const content = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const fields = useRef<React.ComponentRef<typeof View>>(null);
+  // On a low screen or above a keyboard, the fields need the room more than the title does.
+  const tight =
+    (area?.height ?? window.height) < 480 * Math.min(Math.max(t.scale, 1), 1.4);
+  const full = tight || !!area;
+  // The last attempt, while nobody knows whether it was saved. Only the same one is safe to
+  // send again, so the answers stay as they are.
+  const [unknown, setUnknown] = useState<(() => Promise<void>) | null>(null);
+  const clearError = useCallback(() => setError(null), []);
+  const locked = saving || !!unknown;
+  useEffect(() => {
+    if (Platform.OS === 'web')
+      (fields.current as unknown as HTMLElement).inert = locked;
+  }, [locked]);
+  // Without room for a second fixed part, the error is the first thing in the form.
+  useEffect(() => {
+    if (error && tight) content.current?.scrollTo({ y: 0, animated: false });
+  }, [error, tight]);
   const submit = async () => {
     if (saving || busy) return;
     setSaving(true);
     setError(null);
+    const attempt = unknown ?? (() => onSubmit(edit));
     try {
-      await onSubmit(edit);
+      await attempt();
       onClose();
     } catch (cause) {
-      setError(formErrorMessage(cause, 'error.notSaved'));
+      const problem = formErrorMessage(cause, 'error.notSaved');
+      setUnknown(() =>
+        'key' in problem && problem.key === 'error.saveUnknown'
+          ? attempt
+          : null,
+      );
+      setError(problem);
     } finally {
       setSaving(false);
     }
@@ -452,7 +528,8 @@ export function FormDialog({
     <Modal
       visible
       transparent
-      animationType="fade"
+      aria-label={title}
+      animationType={reducedMotion ? 'none' : 'fade'}
       onRequestClose={() => {
         if (!saving) onClose();
       }}
@@ -460,36 +537,49 @@ export function FormDialog({
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{
-          flex: 1,
+          ...(area
+            ? {
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                top: area.top,
+                height: area.height,
+              }
+            : { flex: 1 }),
           backgroundColor: '#0C1B2666',
           alignItems: 'center',
           justifyContent: t.compact ? 'flex-end' : 'center',
-          padding: t.compact ? 0 : 28,
+          padding: t.compact || full ? 0 : 28,
         }}
       >
         <View
           accessibilityViewIsModal
           style={{
             backgroundColor: t.surface,
-            borderRadius: t.compact ? 22 : 24,
+            borderRadius: full ? 0 : t.compact ? 22 : 24,
             width: '100%',
             maxWidth: 580,
-            maxHeight: t.compact ? '94%' : '92%',
+            maxHeight: full ? '100%' : t.compact ? '94%' : '92%',
             overflow: 'hidden',
-            paddingTop: 22,
+            paddingTop: tight ? 6 : 22,
           }}
         >
           <View
             style={{
               paddingHorizontal: 24,
-              paddingBottom: 18,
+              paddingBottom: tight ? 2 : 18,
               flexDirection: 'row',
               justifyContent: 'space-between',
               alignItems: 'center',
               gap: 16,
             }}
           >
-            <Copy size={28} weight="display" style={{ flex: 1 }}>
+            <Copy
+              heading={2}
+              size={tight ? 18 : 28}
+              weight="display"
+              style={{ flex: 1 }}
+            >
               {title}
             </Copy>
             <Pressable
@@ -508,6 +598,7 @@ export function FormDialog({
             </Pressable>
           </View>
           <ScrollView
+            ref={content}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{
               paddingHorizontal: 24,
@@ -515,26 +606,44 @@ export function FormDialog({
               paddingBottom: 24,
             }}
           >
-            {children}
-            {error && <Notice danger>{say(error)}</Notice>}
+            {tight && error && <Notice danger>{say(error)}</Notice>}
+            <View
+              ref={fields}
+              pointerEvents={locked ? 'none' : 'auto'}
+              style={{ gap: 18, opacity: unknown ? 0.6 : 1 }}
+            >
+              <Answered.Provider value={clearError}>
+                {children}
+              </Answered.Provider>
+            </View>
           </ScrollView>
+          {/* Outside the scrolling part, so that a long form cannot hide it. */}
+          {error && !tight && (
+            <View style={{ paddingHorizontal: 20, paddingTop: 12 }}>
+              <Notice danger>{say(error)}</Notice>
+            </View>
+          )}
           <View
             style={{
-              borderTopWidth: 1,
+              borderTopWidth: error && !tight ? 0 : 1,
               borderColor: t.line,
-              padding: 20,
-              paddingBottom: Platform.OS === 'ios' ? 30 : 20,
+              paddingHorizontal: 20,
+              paddingTop: tight ? 8 : error ? 12 : 20,
+              paddingBottom: area ? 8 : Math.max(insets.bottom, 20),
               flexDirection: 'row',
+              flexWrap: 'wrap',
               justifyContent: 'flex-end',
               gap: 10,
             }}
           >
-            <Button
-              label={tr('common.cancel')}
-              kind="quiet"
-              disabled={saving}
-              onPress={onClose}
-            />
+            {!tight && (
+              <Button
+                label={tr('common.cancel')}
+                kind="quiet"
+                disabled={saving}
+                onPress={onClose}
+              />
+            )}
             <Button
               label={
                 saving
@@ -550,6 +659,26 @@ export function FormDialog({
       </KeyboardAvoidingView>
     </Modal>
   );
+}
+
+// i18n-exempt: a media query
+const reducedMotionQuery = '(prefers-reduced-motion: reduce)';
+function useReducedMotion(): boolean {
+  // The Web dialog keeps its first animation, so the browser has to answer at once.
+  const [reduced, setReduced] = useState(
+    () => Platform.OS === 'web' && matchMedia(reducedMotionQuery).matches,
+  );
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((value) => {
+      if (active) setReduced(value);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  return reduced;
 }
 
 export function LoadingRecords() {
@@ -596,7 +725,12 @@ export function TwoColumns({ children }: React.PropsWithChildren) {
   const t = useTheme();
   return (
     <View style={{ flexDirection: t.compact ? 'column' : 'row', gap: 16 }}>
-      {children}
+      {React.Children.toArray(children).map((child, index) => (
+        // In a column, a flexible height would let the next field cover an open list.
+        <View key={index} style={t.compact ? undefined : { flex: 1 }}>
+          {child}
+        </View>
+      ))}
     </View>
   );
 }

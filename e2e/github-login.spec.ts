@@ -54,9 +54,9 @@ test('GitHub sign-in opens the same existing records on a second device and keep
           callback.searchParams.set('state', auth.searchParams.get('state')!);
           callback.searchParams.set('code', 'synthetic-browser-code');
           await route.fulfill({
-            status: 302,
-            headers: { Location: callback.href },
-            body: '',
+            contentType: 'text/html',
+            // WebKit cannot fulfill a request with a redirect.
+            body: `<meta http-equiv=\"refresh\" content=\"0;url=${callback.href.replaceAll('&', '&amp;')}\">`,
           });
         },
       );

@@ -12,6 +12,7 @@ import {
   roundQuantity,
   snapshot,
   timestampSchema,
+  type Dose,
   type State,
 } from './model';
 
@@ -65,12 +66,18 @@ function recordDose(
   state: State,
   command: Extract<Command, { type: 'dose.record' }>,
   now: string,
+  corrected?: Dose,
 ) {
   const data = {
     ...command.data,
     amount: exactAmount(command.data.amount),
   };
   const medicine = availableMedicine(state, data.medicineId);
+  // The person took the formulation of that day, also when they correct the record today.
+  const original =
+    corrected?.medicineId === medicine.id && corrected.unit === medicine.unit
+      ? corrected
+      : undefined;
   checkTime(data.at, now);
   checkEpisode(state, data.episodeId, data.at);
   if (data.unit !== medicine.unit)
@@ -81,8 +88,9 @@ function recordDose(
       throw new DomainError('error.planOtherMedicine');
     if (plan.unit !== data.unit) throw new DomainError('error.planOtherUnit');
     if (
+      original?.regimenId !== plan.id &&
       JSON.stringify(plan.medicine.ingredients) !==
-      JSON.stringify(medicine.ingredients)
+        JSON.stringify(medicine.ingredients)
     )
       throw new DomainError('error.planFormulationChanged');
     if (data.outcome !== 'taken' && plan.kind !== 'scheduled')
@@ -104,7 +112,7 @@ function recordDose(
   state.doses.push({
     ...data,
     id: command.id,
-    medicine: snapshot(medicine),
+    medicine: original?.medicine ?? snapshot(medicine),
     recordedAt: now,
     voidedAt: null,
     correctionReason: '',
@@ -112,7 +120,12 @@ function recordDose(
   });
 }
 
-function apply(state: State, command: Command, now: string) {
+function apply(
+  state: State,
+  command: Command,
+  now: string,
+  previous?: Command,
+) {
   switch (command.type) {
     case 'medicine.save': {
       const existing = state.medicines.find((item) => item.id === command.id);
@@ -206,7 +219,14 @@ function apply(state: State, command: Command, now: string) {
       return;
     }
     case 'dose.record':
-      recordDose(state, command, now);
+      recordDose(
+        state,
+        command,
+        now,
+        previous?.type === 'dose.void'
+          ? state.doses.find((dose) => dose.id === previous.id)
+          : undefined,
+      );
       return;
     case 'dose.void': {
       const dose = find(state.doses, command.id, 'error.doseGone');
@@ -279,13 +299,15 @@ export function transition(
   if (mutation.commands.length < 1 || mutation.commands.length > 20)
     throw new DomainError('error.changeCount');
   const state = JSON.parse(JSON.stringify(current)) as State;
+  let previous: Command | undefined;
   for (const raw of mutation.commands) {
     const command = commandSchema.parse(raw);
     const before =
       command.type === 'batch.adjust'
         ? find(state.batches, command.id, 'error.batchGone').quantity
         : undefined;
-    apply(state, command, now);
+    apply(state, command, now, previous);
+    previous = command;
     state.audit.push({
       id: mutation.operationId,
       at: now,

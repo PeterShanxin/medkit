@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'expo-router';
 import { Platform, View } from 'react-native';
 import { Plus, Trash2 } from 'lucide-react-native';
-import { userError } from '../../i18n';
+import { message, userError } from '../../i18n';
 import {
   type Batch,
   type Medicine,
@@ -25,7 +25,9 @@ import {
   parseNumberInput,
   plainInput,
 } from '../format';
+import { DateField } from '../fields/DateField';
 import { useI18n } from '../language';
+import { useSaved } from '../saved';
 import { useRecords, uuid } from '../store';
 
 const units: Unit[] = [
@@ -49,9 +51,12 @@ export function MedicineForm({
 }) {
   const { tr, list, unit: unitName } = useI18n();
   const { run } = useRecords();
+  const { showMessage } = useSaved();
   const [name, setName] = useState(medicine?.name ?? '');
   const [genericName, setGeneric] = useState(medicine?.genericName ?? '');
-  const [form, setForm] = useState(medicine?.form ?? tr('forms.formDefault'));
+  const [form, setForm] = useState(
+    medicine?.form ?? tr('forms.formFor_tablet'),
+  );
   const [unit, setUnit] = useState<Unit>(medicine?.unit ?? 'tablet');
   const [ingredients, setIngredients] = useState(
     medicine?.ingredients.map((item) => ({
@@ -74,6 +79,11 @@ export function MedicineForm({
     medicine?.classificationSource ?? '',
   );
   const [advanced, setAdvanced] = useState(false);
+  // A strength is nearly always for one tablet. The question looks like the pack size.
+  const [askedPer, setAskedPer] = useState(() =>
+    ingredients.some((item) => item.per !== '1'),
+  );
+  const asksPer = askedPer || unit === 'mL' || advanced;
 
   return (
     <FormDialog
@@ -125,6 +135,7 @@ export function MedicineForm({
         if (!medicine && !quantity.trim())
           throw userError('error.enterPackQuantity');
         await run(commands, edit);
+        showMessage(message('shell.savedItem', { name: name.trim() }));
       }}
     >
       {!medicine && Platform.OS === 'web' && (
@@ -150,25 +161,24 @@ export function MedicineForm({
         placeholder={tr('forms.genericNamePlaceholder')}
       />
       <TwoColumns>
-        <View style={{ flex: 1 }}>
-          <Field
-            label={tr('forms.form')}
-            value={form}
-            onChange={setForm}
-            placeholder={tr('forms.formPlaceholder')}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Choice
-            label={tr('forms.stockUnit')}
-            value={unit}
-            onChange={(value) => {
-              setChecked(false);
-              setUnit(value as Unit);
-            }}
-            options={units.map((value) => ({ value, label: unitName(value) }))}
-          />
-        </View>
+        <Field
+          label={tr('forms.form')}
+          value={form}
+          onChange={setForm}
+          placeholder={tr('forms.formPlaceholder')}
+        />
+        <Choice
+          label={tr('forms.stockUnit')}
+          value={unit}
+          onChange={(value) => {
+            setChecked(false);
+            // A form that nobody typed follows the unit.
+            if (form === tr(`forms.formFor_${unit}`))
+              setForm(tr(`forms.formFor_${value as Unit}`));
+            setUnit(value as Unit);
+          }}
+          options={units.map((value) => ({ value, label: unitName(value) }))}
+        />
       </TwoColumns>
       <View style={{ gap: 14 }}>
         <Copy weight="medium">{tr('forms.activeIngredients')}</Copy>
@@ -188,49 +198,46 @@ export function MedicineForm({
               placeholder={tr('forms.ingredientPlaceholder')}
             />
             <TwoColumns>
-              <View style={{ flex: 1 }}>
-                <Field
-                  label={tr('forms.strengthNumber', { number: index + 1 })}
-                  value={ingredient.amount}
-                  keyboard="decimal-pad"
-                  onChange={(value) => {
-                    setChecked(false);
-                    setIngredients(
-                      ingredients.map((item, i) =>
-                        i === index ? { ...item, amount: value } : item,
-                      ),
-                    );
-                  }}
-                  placeholder={tr('forms.strengthUnknown')}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Choice
-                  label={tr('forms.strengthUnitNumber', { number: index + 1 })}
-                  value={ingredient.unit}
-                  onChange={(value) => {
-                    setChecked(false);
-                    setIngredients(
-                      ingredients.map((item, i) =>
-                        i === index
-                          ? { ...item, unit: value as typeof item.unit }
-                          : item,
-                      ),
-                    );
-                  }}
-                  options={strengthUnits.map((value) => ({
-                    value,
-                    label: tr(`forms.strengthUnit_${value}`),
-                  }))}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
+              <Field
+                label={tr('forms.strengthNumber', { number: index + 1 })}
+                value={ingredient.amount}
+                keyboard="decimal-pad"
+                onChange={(value) => {
+                  setChecked(false);
+                  setIngredients(
+                    ingredients.map((item, i) =>
+                      i === index ? { ...item, amount: value } : item,
+                    ),
+                  );
+                }}
+                placeholder={tr('forms.strengthUnknown')}
+              />
+              <Choice
+                label={tr('forms.strengthUnitNumber', { number: index + 1 })}
+                value={ingredient.unit}
+                onChange={(value) => {
+                  setChecked(false);
+                  setIngredients(
+                    ingredients.map((item, i) =>
+                      i === index
+                        ? { ...item, unit: value as typeof item.unit }
+                        : item,
+                    ),
+                  );
+                }}
+                options={strengthUnits.map((value) => ({
+                  value,
+                  label: tr(`forms.strengthUnit_${value}`),
+                }))}
+              />
+              {asksPer && (
                 <Field
                   label={tr('forms.perUnit', { unit: unitName(unit) })}
                   value={ingredient.per}
                   keyboard="decimal-pad"
                   onChange={(value) => {
                     setChecked(false);
+                    setAskedPer(true);
                     setIngredients(
                       ingredients.map((item, i) =>
                         i === index ? { ...item, per: value } : item,
@@ -238,7 +245,7 @@ export function MedicineForm({
                     );
                   }}
                 />
-              </View>
+              )}
             </TwoColumns>
             {ingredients.length > 1 && (
               <Button
@@ -274,22 +281,17 @@ export function MedicineForm({
       {!medicine && (
         <>
           <TwoColumns>
-            <View style={{ flex: 1 }}>
-              <Field
-                label={tr('forms.quantityIn', { unit: unitName(unit) })}
-                value={quantity}
-                onChange={setQuantity}
-                keyboard="decimal-pad"
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Field
-                label={tr('forms.expiryDateOptional')}
-                value={expiry}
-                onChange={setExpiry}
-                placeholder={tr('common.dateFormat')}
-              />
-            </View>
+            <Field
+              label={tr('forms.quantityIn', { unit: unitName(unit) })}
+              value={quantity}
+              onChange={setQuantity}
+              keyboard="decimal-pad"
+            />
+            <DateField
+              label={tr('forms.expiryDateOptional')}
+              value={expiry}
+              onChange={setExpiry}
+            />
           </TwoColumns>
           <Field
             label={tr('forms.locationOptional')}
@@ -357,6 +359,7 @@ export function BatchForm({
 }) {
   const { tr, unit: unitName } = useI18n();
   const { run } = useRecords();
+  const { showMessage } = useSaved();
   const [quantity, setQuantity] = useState('');
   const [expiry, setExpiry] = useState(batch?.expiresOn ?? '');
   const [acquired, setAcquired] = useState(
@@ -394,6 +397,7 @@ export function BatchForm({
           ],
           edit,
         );
+        showMessage(message('shell.savedItem', { name: medicine.name }));
       }}
     >
       <Copy size={20} weight="medium">
@@ -407,17 +411,15 @@ export function BatchForm({
           keyboard="decimal-pad"
         />
       )}
-      <Field
+      <DateField
         label={tr('forms.expiryDateOptional')}
         value={expiry}
         onChange={setExpiry}
-        placeholder={tr('common.dateFormat')}
       />
-      <Field
+      <DateField
         label={tr('forms.acquiredOnOptional')}
         value={acquired}
         onChange={setAcquired}
-        placeholder={tr('common.dateFormat')}
       />
       <Field
         label={tr('forms.location')}

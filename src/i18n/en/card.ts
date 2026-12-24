@@ -48,7 +48,7 @@ export const card = {
   savePdf: 'Save as PDF',
   share: 'Share card',
   chooseSection: 'Choose at least one section to show.',
-  exported: 'The card was handed to your device. Keep copies private.',
+  exported: 'Card exported. Keep copies private.',
   notDrawn:
     'The card could not be drawn. Your records have not changed. Reopen this page to try again.',
   notSaved:

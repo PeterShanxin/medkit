@@ -179,6 +179,11 @@ test('connected medicine record, human review, reload, offline cache and revocat
     ).toHaveCount(0);
     await page.goto(base + '/connections');
     // An expired session on this same screen: the banner opens sign-in every time.
+    // WebKit routes no requests of a page that has a service worker.
+    await page.evaluate(async () => {
+      for (const item of await navigator.serviceWorker.getRegistrations())
+        await item.unregister();
+    });
     await page.route('**/api/records', (route) =>
       route.fulfill({
         status: 401,
@@ -229,113 +234,123 @@ test('connected medicine record, human review, reload, offline cache and revocat
   }
 });
 
-test('connected forms recover a lost response and reject edits from an older version', async ({
-  page,
-}) => {
-  const db = openDatabase(':memory:');
-  let app: Express;
-  const listener = createServer((req, res) => app(req, res));
-  await new Promise<void>((resolve) =>
-    listener.listen(0, '127.0.0.1', resolve),
-  );
-  const base = `http://127.0.0.1:${(listener.address() as { port: number }).port}`;
-  const services = createServerApp({
-    db,
-    baseUrl: base,
-    webRoot: 'dist',
-    clients: [],
-  });
-  app = services.app;
-  const account = await services.identity.provision();
-  const data = fixture();
-  await services.records.import(account.subject, {
-    format: 'medkit',
-    exportedAt: now,
-    state: data.state,
-  });
-  try {
-    await page.goto(base + '/connections');
-    await page.getByLabel('Access key', { exact: true }).fill(account.key);
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(
-      page.getByText('Connected space', { exact: true }),
-    ).toBeVisible();
-    await page.goto(base + '/medicine/' + data.medicineId);
-    await page
-      .getByRole('button', { name: 'Record a dose', exact: true })
-      .click();
-    await page.getByLabel('Amount (tablet)', { exact: true }).fill('1');
-    let first = true;
-    const payloads: unknown[] = [];
-    await page.route(base + '/api/records', async (route) => {
-      if (route.request().method() !== 'POST') return route.continue();
-      payloads.push(route.request().postDataJSON());
-      const response = await route.fetch();
-      expect(response.ok()).toBe(true);
-      if (first) {
-        first = false;
-        await route.abort('failed');
-      } else await route.fulfill({ response });
-    });
-    await page
-      .getByRole('button', { name: 'Confirm dose taken', exact: true })
-      .click();
-    await expect(page.getByText(/Save status is unknown/)).toBeVisible();
-    expect((await db.records(account.subject)).state.batches[0]!.quantity).toBe(
-      9,
-    );
-    await page
-      .getByRole('button', { name: 'Confirm dose taken', exact: true })
-      .click();
-    await expect(page.getByText(/Save status is unknown/)).toHaveCount(0);
-    expect(payloads).toHaveLength(2);
-    expect(payloads[1]).toEqual(payloads[0]);
-    expect((await db.records(account.subject)).state.doses).toHaveLength(1);
-    await page.unroute(base + '/api/records');
+test.describe(() => {
+  // WebKit does not route the requests of a page that has a service worker.
+  test.use({ serviceWorkers: 'block' });
 
-    await page
-      .getByRole('button', { name: 'Edit medicine', exact: true })
-      .click();
-    await page
-      .getByLabel('Generic or Chinese name (optional)')
-      .fill('My stale edit');
-    const current = await db.records(account.subject);
-    await services.records.execute(account.subject, {
-      operationId: randomUUID(),
-      version: current.version,
-      commands: [
-        {
-          type: 'medicine.save',
-          id: data.medicineId,
-          data: {
-            ...medicineInput,
-            genericName: 'Corrected on another device',
-          },
-        },
-      ],
-    });
-    // Exercise the real background refresh while the form retains its initial values.
-    const refreshed = page.waitForResponse(
-      (r) =>
-        r.url() === base + '/api/records' && r.request().method() === 'GET',
+  test('connected forms recover a lost response and reject edits from an older version', async ({
+    page,
+  }) => {
+    const db = openDatabase(':memory:');
+    let app: Express;
+    const listener = createServer((req, res) => app(req, res));
+    await new Promise<void>((resolve) =>
+      listener.listen(0, '127.0.0.1', resolve),
     );
-    await page.evaluate(() => {
-      const channel = new BroadcastChannel('medkit-personal');
-      channel.postMessage('changed');
-      channel.close();
+    const base = `http://127.0.0.1:${(listener.address() as { port: number }).port}`;
+    const services = createServerApp({
+      db,
+      baseUrl: base,
+      webRoot: 'dist',
+      clients: [],
     });
-    await refreshed;
-    await page
-      .getByRole('button', { name: 'Save medicine', exact: true })
-      .click();
-    await expect(
-      page.getByText('Records changed. Refresh and review the change again.'),
-    ).toBeVisible();
-    expect(
-      (await db.records(account.subject)).state.medicines[0]!.genericName,
-    ).toBe('Corrected on another device');
-  } finally {
-    await new Promise<void>((resolve) => listener.close(() => resolve()));
-    db.close();
-  }
+    app = services.app;
+    const account = await services.identity.provision();
+    const data = fixture();
+    await services.records.import(account.subject, {
+      format: 'medkit',
+      exportedAt: now,
+      state: data.state,
+    });
+    try {
+      await page.goto(base + '/connections');
+      await page.getByLabel('Access key', { exact: true }).fill(account.key);
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await expect(
+        page.getByText('Connected space', { exact: true }),
+      ).toBeVisible();
+      await page.goto(base + '/medicine/' + data.medicineId);
+      await page
+        .getByRole('button', { name: 'Record a dose', exact: true })
+        .click();
+      await page.getByLabel('Amount (tablet)', { exact: true }).fill('1');
+      let first = true;
+      const payloads: unknown[] = [];
+      await page.route(base + '/api/records', async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        payloads.push(route.request().postDataJSON());
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        if (first) {
+          first = false;
+          await route.abort('failed');
+        } else await route.fulfill({ response });
+      });
+      await page
+        .getByRole('button', { name: 'Confirm dose taken', exact: true })
+        .click();
+      await expect(page.getByText(/Save status is unknown/)).toBeVisible();
+      // The first attempt may be saved already, so its answers stay as they are.
+      await expect(
+        page.locator('[inert]').getByLabel('Amount (tablet)', { exact: true }),
+      ).toHaveValue('1');
+      expect(
+        (await db.records(account.subject)).state.batches[0]!.quantity,
+      ).toBe(9);
+      await page
+        .getByRole('button', { name: 'Confirm dose taken', exact: true })
+        .click();
+      await expect(page.getByText(/Save status is unknown/)).toHaveCount(0);
+      await expect(page.getByText(/^Recorded: .*, 1 tablet$/)).toBeVisible();
+      expect(payloads).toHaveLength(2);
+      expect(payloads[1]).toEqual(payloads[0]);
+      expect((await db.records(account.subject)).state.doses).toHaveLength(1);
+      await page.unroute(base + '/api/records');
+
+      await page
+        .getByRole('button', { name: 'Edit medicine', exact: true })
+        .click();
+      await page
+        .getByLabel('Generic or Chinese name (optional)')
+        .fill('My stale edit');
+      const current = await db.records(account.subject);
+      await services.records.execute(account.subject, {
+        operationId: randomUUID(),
+        version: current.version,
+        commands: [
+          {
+            type: 'medicine.save',
+            id: data.medicineId,
+            data: {
+              ...medicineInput,
+              genericName: 'Corrected on another device',
+            },
+          },
+        ],
+      });
+      // Exercise the real background refresh while the form retains its initial values.
+      const refreshed = page.waitForResponse(
+        (r) =>
+          r.url() === base + '/api/records' && r.request().method() === 'GET',
+      );
+      await page.evaluate(() => {
+        const channel = new BroadcastChannel('medkit-personal');
+        channel.postMessage('changed');
+        channel.close();
+      });
+      await refreshed;
+      await page
+        .getByRole('button', { name: 'Save medicine', exact: true })
+        .click();
+      await expect(
+        page.getByText('Records changed. Refresh and review the change again.'),
+      ).toBeVisible();
+      expect(
+        (await db.records(account.subject)).state.medicines[0]!.genericName,
+      ).toBe('Corrected on another device');
+    } finally {
+      await new Promise<void>((resolve) => listener.close(() => resolve()));
+      db.close();
+    }
+  });
 });

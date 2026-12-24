@@ -1,5 +1,5 @@
 import { Pressable } from './interaction';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link, usePathname, useRouter } from 'expo-router';
 import { Platform, ScrollView, View } from 'react-native';
 import {
@@ -15,14 +15,14 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Copy, LoadingRecords, Notice } from './components';
-import type { MessageKey } from '../i18n';
 import { useI18n } from './language';
+import { SavedNotice } from './SavedNotice';
 import { useRecords } from './store';
 import { useTheme } from './theme';
 
 const navigation: {
   href: '/' | '/cabinet' | '/plans' | '/history' | '/advisor';
-  label: Extract<MessageKey, `shell.${string}`>;
+  label: `shell.${'today' | 'cabinet' | 'plans' | 'history' | 'advisor'}`;
   icon: LucideIcon;
 }[] = [
   { href: '/', label: 'shell.today', icon: House },
@@ -65,7 +65,7 @@ function Brand() {
           }}
         />
       </View>
-      <Copy weight="bold" size={23} style={{ letterSpacing: -0.8 }}>
+      <Copy weight="bold" size={23} largest={1} style={{ letterSpacing: -0.8 }}>
         medkit
       </Copy>
     </View>
@@ -80,6 +80,20 @@ export function Shell({ children }: React.PropsWithChildren) {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const cabinet = useRef(0);
+  const previous = useRef(pathname);
+  // Every page shares one scroll view. A page opens at its top, and the way back from a
+  // medicine leads to its place in the list.
+  useEffect(() => {
+    if (previous.current === pathname) return;
+    const back = previous.current.startsWith('/medicine/');
+    previous.current = pathname;
+    scroll.current?.scrollTo({
+      y: pathname === '/cabinet' && back ? cabinet.current : 0,
+      animated: false,
+    });
+  }, [pathname]);
   if (!state) return <LoadingRecords />;
   return (
     <View
@@ -88,10 +102,13 @@ export function Shell({ children }: React.PropsWithChildren) {
         backgroundColor: t.bg,
         flexDirection: t.wide ? 'row' : 'column',
         paddingTop: t.wide ? 0 : insets.top,
+        paddingLeft: insets.left,
+        paddingRight: insets.right,
       }}
     >
       {t.wide ? (
         <View
+          role="navigation"
           style={{
             width: 226,
             backgroundColor: t.nav,
@@ -164,9 +181,10 @@ export function Shell({ children }: React.PropsWithChildren) {
         </View>
       ) : (
         <View
+          role="banner"
           style={{
             paddingHorizontal: 22,
-            height: 65,
+            minHeight: 65,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -186,8 +204,14 @@ export function Shell({ children }: React.PropsWithChildren) {
           </Link>
         </View>
       )}
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View role="main" style={{ flex: 1, minWidth: 0 }}>
         <ScrollView
+          ref={scroll}
+          scrollEventThrottle={100}
+          onScroll={(event) => {
+            if (pathname === '/cabinet')
+              cabinet.current = event.nativeEvent.contentOffset.y;
+          }}
           contentContainerStyle={{
             padding: t.compact ? 22 : 44,
             paddingTop: t.compact ? 24 : 35,
@@ -201,6 +225,8 @@ export function Shell({ children }: React.PropsWithChildren) {
           <View
             style={{
               flexDirection: 'row',
+              flexWrap: 'wrap',
+              gap: 6,
               justifyContent: 'space-between',
               alignItems: 'center',
               marginBottom: t.compact ? 22 : 35,
@@ -217,7 +243,7 @@ export function Shell({ children }: React.PropsWithChildren) {
               style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
             >
               <ShieldCheck size={14} color={t.muted} />
-              <Copy size={11} muted>
+              <Copy size={12} muted>
                 {tr(connected ? 'shell.connectedSpace' : 'shell.onThisDevice')}
               </Copy>
             </View>
@@ -288,11 +314,12 @@ export function Shell({ children }: React.PropsWithChildren) {
               marginTop: 48,
               paddingTop: 18,
               flexDirection: 'row',
+              flexWrap: 'wrap',
               justifyContent: 'space-between',
               alignItems: 'center',
             }}
           >
-            <Copy size={11} muted>
+            <Copy size={12} muted>
               {tr('shell.footer')}
             </Copy>
             <Link href="/settings" asChild>
@@ -305,7 +332,7 @@ export function Shell({ children }: React.PropsWithChildren) {
                   gap: 5,
                 }}
               >
-                <Copy size={11} muted>
+                <Copy size={12} muted>
                   {tr('shell.privacy')}
                 </Copy>
                 <ArrowUpRight size={12} color={t.muted} />
@@ -313,9 +340,11 @@ export function Shell({ children }: React.PropsWithChildren) {
             </Link>
           </View>
         </ScrollView>
+        <SavedNotice />
       </View>
       {!t.wide && (
         <View
+          role="navigation"
           style={{
             flexDirection: 'row',
             paddingBottom: Math.max(insets.bottom, 8),
@@ -344,7 +373,11 @@ export function Shell({ children }: React.PropsWithChildren) {
                   color={pathname === href ? t.accent : t.muted}
                   strokeWidth={pathname === href ? 2.2 : 1.6}
                 />
-                <Copy size={10} weight={pathname === href ? 'bold' : 'regular'}>
+                <Copy
+                  size={12}
+                  largest={1.3}
+                  weight={pathname === href ? 'bold' : 'regular'}
+                >
                   {tr(label)}
                 </Copy>
               </Pressable>
@@ -373,7 +406,7 @@ export function PageHeading({
         marginBottom: 32,
       }}
     >
-      <View style={{ flex: 1 }}>
+      <View style={t.compact ? undefined : { flex: 1 }}>
         <Copy
           heading
           size={t.compact ? 37 : 43}

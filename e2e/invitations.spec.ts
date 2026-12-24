@@ -62,9 +62,9 @@ test('host invites isolated users from the app and revokes access without sharin
         callback.searchParams.set('state', url.searchParams.get('state')!);
         callback.searchParams.set('code', id);
         await route.fulfill({
-          status: 302,
-          headers: { Location: callback.href },
-          body: '',
+          contentType: 'text/html',
+          // WebKit cannot fulfill a request with a redirect.
+          body: `<meta http-equiv=\"refresh\" content=\"0;url=${callback.href.replaceAll('&', '&amp;')}\">`,
         });
       },
     );

@@ -3,6 +3,7 @@ import { type Episode } from '../../domain/model';
 import { userError } from '../../i18n';
 import { Choice, Copy, Field, FormDialog } from '../components';
 import { formatDateTimeInput, parseDateTimeInput } from '../format';
+import { DateField } from '../fields/DateField';
 import { useI18n } from '../language';
 import { useRecords, uuid } from '../store';
 
@@ -54,11 +55,11 @@ export function EpisodeForm({ onClose }: { onClose(): void }) {
         placeholder={tr('forms.symptomPlaceholder')}
       />
       <Severity value={severity} onChange={setSeverity} />
-      <Field
+      <DateField
         label={tr('forms.startedAt')}
+        kind="datetime-local"
         value={onset}
         onChange={setOnset}
-        placeholder={tr('common.dateTimeFormat')}
       />
       <Field
         label={tr('forms.notesOptional')}
@@ -138,7 +139,12 @@ export function ObservationForm({
         onChange={setSymptom}
       />
       <Severity value={severity} onChange={setSeverity} />
-      <Field label={tr('forms.observedAt')} value={at} onChange={setAt} />
+      <DateField
+        label={tr('forms.observedAt')}
+        kind="datetime-local"
+        value={at}
+        onChange={setAt}
+      />
       <Field
         label={tr('forms.progressNotes')}
         value={notes}
@@ -188,7 +194,12 @@ export function ConsultationForm({
       }}
     >
       <Copy>{episode.title}</Copy>
-      <Field label={tr('forms.consultationAt')} value={at} onChange={setAt} />
+      <DateField
+        label={tr('forms.consultationAt')}
+        kind="datetime-local"
+        value={at}
+        onChange={setAt}
+      />
       <Field
         label={tr('forms.consultationNotes')}
         value={notes}
@@ -247,7 +258,12 @@ export function ResolveForm({
       }
     >
       <Copy>{episode.title}</Copy>
-      <Field label={tr('forms.recoveryAt')} value={at} onChange={setAt} />
+      <DateField
+        label={tr('forms.recoveryAt')}
+        kind="datetime-local"
+        value={at}
+        onChange={setAt}
+      />
       <Copy muted>{tr('forms.recoveryLimit')}</Copy>
     </FormDialog>
   );
