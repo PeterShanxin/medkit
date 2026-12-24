@@ -22,4 +22,6 @@ Use cohesive modules, explicit contracts, and small components. Extract repeated
 
 Test failure paths and important behavior: atomic stock deductions, historical integrity, persistence, invalid inputs, permission boundaries, and safe abstention. Regression tests should describe behavior, not private implementation. Verify responsive layouts, keyboard controls, error recovery, and meaningful empty states.
 
+Random tests compare inventory and doses with a separate ledger. They use fixed seeds, so a failure repeats, and they report the shortest steps that fail. After a change to inventory, doses or synchronization, search longer with `MEDKIT_RANDOM_RUNS=5000 npx vitest run random --testTimeout 600000`.
+
 Preserve or improve maintainability in each change. Set numeric budgets only after measuring actual code. Do not invent coverage or complexity baselines. Keep verification claims specific to checks that ran.

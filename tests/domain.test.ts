@@ -19,6 +19,25 @@ import { createDemo } from '../src/application/demo';
 import { fixture, medicineInput, mutate, now } from './fixtures';
 
 describe('inventory and consumption', () => {
+  it('takes the last of a batch when the amount carries a rounding error', () => {
+    const { state, batchId, dose } = fixture();
+    // 0.1 + 0.2 is 0.30000000000000004.
+    const counted = mutate(state, {
+      type: 'batch.adjust',
+      id: batchId,
+      quantity: 0.1 + 0.2,
+      reason: 'Counted',
+    });
+    expect(counted.batches[0]!.quantity).toBe(0.3);
+    expect(counted.audit.at(-1)!.quantityAfter).toBe(0.3);
+    const taken = mutate(counted, dose(0.1 + 0.2));
+    expect(taken.batches[0]!.quantity).toBe(0);
+    expect(taken.doses[0]!.amount).toBe(0.3);
+  });
+  it('refuses a dose that is too small to change the stock', () => {
+    const { state, dose } = fixture();
+    expect(() => mutate(state, dose(1e-9))).toThrow('greater than zero');
+  });
   it('creates a searchable medicine with Chinese aliases and independent batches', () => {
     const { state, medicineId } = fixture();
     const next = mutate(state, {
