@@ -62,6 +62,28 @@ export const commandSchema = z.discriminatedUnion('type', [
       type: z.literal('regimen.status'),
       id: idSchema,
       status: regimenStatusSchema,
+      seen: timestampSchema.optional(),
+    })
+    .strict(),
+  // A new version of a plan. It applies from its start date; the replaced one ends the day before.
+  z
+    .object({
+      type: z.literal('regimen.change'),
+      id: idSchema,
+      replaces: idSchema,
+      /** When the replaced plan was last updated, to refuse a change of an outdated one. */
+      seen: timestampSchema,
+      /** Whether the replaced plan has started. The person's own date decides. */
+      started: z.boolean(),
+      data: regimenFields,
+    })
+    .strict(),
+  // Cancels a change that has not started, so the plan goes on as before.
+  z
+    .object({
+      type: z.literal('regimen.keep'),
+      id: idSchema,
+      seen: timestampSchema,
     })
     .strict(),
   z

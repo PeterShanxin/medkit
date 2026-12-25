@@ -1,0 +1,58 @@
+import type { Regimen, State } from './model';
+
+/**
+ * A changed plan is a new record, so that the earlier version and its doses stay as they were.
+ * The audit trail links the two. The record format stays the same, so an earlier release of the
+ * app, an older backup and another client can still read the records.
+ */
+export interface PlanLinks {
+  /** The version that a plan replaced. */
+  previous: Map<string, string>;
+  /** The version that replaces a plan, without a planned change that was cancelled. */
+  next: Map<string, string>;
+  /** Versions that were replaced before they applied for a whole day. */
+  unused: Set<string>;
+  /** The end date that a replaced version had before the change. */
+  plannedEnd: Map<string, string | null>;
+}
+
+/** The trail only grows, so its length says whether the links are up to date. */
+const known = new WeakMap<
+  State['audit'],
+  { length: number; links: PlanLinks }
+>();
+
+export function planLinks({ audit }: Pick<State, 'audit'>): PlanLinks {
+  const saved = known.get(audit);
+  if (saved?.length === audit.length) return saved.links;
+  const links: PlanLinks = {
+    previous: new Map(),
+    next: new Map(),
+    unused: new Set(),
+    plannedEnd: new Map(),
+  };
+  audit.forEach((entry, index) => {
+    if (entry.action === 'regimen.keep') links.next.delete(entry.entityId);
+    if (entry.action !== 'regimen.change') return;
+    const replaced = audit[index - 1];
+    if (
+      replaced?.id !== entry.id ||
+      !['regimen.replace', 'regimen.withdraw'].includes(replaced.action)
+    )
+      return;
+    links.previous.set(entry.entityId, replaced.entityId);
+    links.next.set(replaced.entityId, entry.entityId);
+    links.plannedEnd.set(replaced.entityId, replaced.reason || null);
+    if (replaced.action === 'regimen.withdraw')
+      links.unused.add(replaced.entityId);
+    else links.unused.delete(replaced.entityId);
+  });
+  known.set(audit, { length: audit.length, links });
+  return links;
+}
+
+/** The end date of a plan, as if a change that starts later was not planned. */
+export function plannedEnd(state: State, plan: Regimen): string | null {
+  const { next, plannedEnd } = planLinks(state);
+  return next.has(plan.id) ? (plannedEnd.get(plan.id) ?? null) : plan.endOn;
+}

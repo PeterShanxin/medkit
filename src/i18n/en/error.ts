@@ -63,6 +63,9 @@ export const error = {
   planUnitMismatch: 'The plan unit must match the medicine unit.',
   planFinished:
     'A finished plan stays in history. Create a new plan to restart.',
+  planChanged:
+    'This plan changed after you opened it, so nothing was saved. Close this form and open it again.',
+  changeInPast: 'A change can start today or later. Choose another date.',
   doseAlreadyCorrected: 'This dose has already been corrected.',
   doseDidNotReduceStock: 'This dose did not reduce stock.',
   returnToDiscarded:
