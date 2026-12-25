@@ -659,9 +659,24 @@ describe('a paused or finished plan', () => {
     state = mutate(state, third, on(today, '12:03'));
     const detail = (id: string) =>
       healthTimeline(state, english).find((entry) => entry.id === id)!.detail;
-    expect(detail(first.id)).toContain('this change was cancelled');
-    expect(detail(second.id)).toContain('replaced by a later change');
-    expect(detail(third.id)).not.toMatch(/cancelled|replaced/);
+    expect(detail(first.id)).toContain('Change cancelled');
+    expect(detail(second.id)).toContain('Replaced by a later change');
+    expect(detail(third.id)).not.toMatch(/cancelled|replaced/i);
+    state = apply(
+      state,
+      statusCommands(planOf(state, f.id, today)!, 'discontinued'),
+      on(today, '12:04'),
+    );
+    // Without this, the last entry would still read as the plan of today.
+    expect(healthTimeline(state, english)[0]).toMatchObject({
+      at: on(today, '12:04'),
+      detail: 'Plan discontinued',
+    });
+    expect(
+      healthTimeline(state, english).filter(({ detail }) =>
+        detail.includes('Plan discontinued'),
+      ),
+    ).toHaveLength(1);
   });
   it('is checked with its planned change after the label of the medicine changed', () => {
     const f = planned();

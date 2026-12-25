@@ -25,6 +25,7 @@ export const today = {
   viewAll: 'View all',
   record: 'Record',
   plannedChange: 'From {date}: {plan}',
+  takenAt: '{time} ({amount})',
   recordedToday: 'Recorded today: {times}',
   noPlans: 'No active plans',
   noPlansDetail:

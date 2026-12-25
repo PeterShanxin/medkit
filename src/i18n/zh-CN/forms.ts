@@ -182,7 +182,7 @@ export const forms: Messages = {
   unchanged: '不变',
   instructionsUnchanged:
     '用药说明没有更改：“{instructions}”。请确认它和新计划一致。',
-  replacesChange: '这会取代原定{date}起的更改。',
+  replacesChange: '这会取代原定{date}起的更改：{plan}。',
   staysPaused: '计划仍为已暂停。',
   changeLimit:
     '{date}之前的计划和所有用药记录保持不变。这里只记录已经做出的决定，MedKit 不会核实这些说明。',

@@ -7,7 +7,7 @@ import {
 } from '../domain/model';
 import { planLinks } from '../domain/plan-links';
 import { showAppNotes } from './connected/changes';
-import { isDoseOf, planOf, planTimes } from './plans';
+import { isDoseOf, listPlans, planOf, planTimes } from './plans';
 
 export function medicineStock(
   state: State,
@@ -302,11 +302,11 @@ export function healthTimeline(
       title: plan.medicine.name,
       detail: replaced
         ? facts(
-            tr('records.planChanged', { date: i18n.date(plan.startOn) }),
             cancelled.has(plan.id)
               ? tr('records.planChangeCancelled')
               : next.get(replaced) !== plan.id &&
                   tr('records.planChangeReplaced'),
+            tr('records.planChanged', { date: i18n.date(plan.startOn) }),
             quantity(plan.amount, plan.unit),
             planTimes(plan, i18n),
             plan.instructions,
@@ -315,6 +315,16 @@ export function healthTimeline(
       episodeId: plan.episodeId,
     });
   }
+  for (const { current } of listPlans(state))
+    if (current.status === 'completed' || current.status === 'discontinued')
+      entries.push({
+        id: `${current.id}-finished`,
+        kind: 'plan',
+        at: current.updatedAt,
+        title: current.medicine.name,
+        detail: tr(`records.planFinished_${current.status}`),
+        episodeId: current.episodeId,
+      });
   return entries
     .filter((entry) => !episodeId || entry.episodeId === episodeId)
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));

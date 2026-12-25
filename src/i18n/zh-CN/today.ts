@@ -27,6 +27,7 @@ export const today: Messages = {
   viewAll: '查看全部',
   record: '记录用药',
   plannedChange: '{date}起：{plan}',
+  takenAt: '{time}（{amount}）',
   recordedToday: '今天已记录：{times}',
   noPlans: '没有进行中的计划',
   noPlansDetail: '这里放用药说明，实际用药另外记录。',

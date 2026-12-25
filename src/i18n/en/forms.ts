@@ -187,7 +187,7 @@ export const forms = {
   unchanged: 'Unchanged',
   instructionsUnchanged:
     'The instructions stay the same: “{instructions}”. Check that they still match the plan.',
-  replacesChange: 'This replaces the change planned from {date}.',
+  replacesChange: 'This replaces the change planned from {date}: {plan}.',
   staysPaused: 'The plan stays paused.',
   changeLimit:
     'The plan before {date} and all dose records stay as they are. This records a decision already made. MedKit does not verify these instructions.',

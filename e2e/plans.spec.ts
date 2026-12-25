@@ -88,7 +88,9 @@ test('a change from today keeps the dose of this morning and the earlier plan', 
   await expect(page.getByText(/^Plan change saved: /)).toBeVisible();
   await expect(page.getByText('2 tablet · 08:00, 20:00')).toBeVisible();
   // Without this, the dose of this morning would be recorded twice.
-  await expect(page.getByText(/^Recorded today: /)).toBeVisible();
+  await expect(
+    page.getByText('Recorded today: 9:00 AM (1 tablet)'),
+  ).toBeVisible();
   await button(page, 'Earlier versions (1)').click();
   await expect(page.getByText('Dec 1, 2026 to Dec 25, 2026')).toBeVisible();
   await expect(page.getByText('1 tablet · 08:00')).toBeVisible();
@@ -142,7 +144,9 @@ test('a planned change can be edited, starts at midnight, and can be cancelled',
   await page.getByLabel('Change starts on', { exact: true }).fill('2026-12-27');
   await button(page, 'Review changes').click();
   await expect(
-    page.getByText('This replaces the change planned from Dec 28, 2026.'),
+    page.getByText(
+      'This replaces the change planned from Dec 28, 2026: 2 tablet · 08:00.',
+    ),
   ).toBeVisible();
   await save(page);
   expect(await cardText(page)).toContain('From 27 Dec 2026: 3 tablets, 08:00');

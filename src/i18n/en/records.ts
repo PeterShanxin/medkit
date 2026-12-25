@@ -16,9 +16,11 @@ export const records = {
   stockReturned: 'stock returned',
   stockUnchanged: 'stock unchanged',
   planRecorded: 'Plan recorded',
+  planFinished_completed: 'Plan completed',
+  planFinished_discontinued: 'Plan discontinued',
   planChanged: 'Plan changed from {date}',
-  planChangeCancelled: 'this change was cancelled',
-  planChangeReplaced: 'replaced by a later change',
+  planChangeCancelled: 'Change cancelled',
+  planChangeReplaced: 'Replaced by a later change',
   plannedChange:
     'Plan {plan} has a recorded change that starts on {date}: {amount}, {times}.',
   expiredOn: 'Expired {date}',

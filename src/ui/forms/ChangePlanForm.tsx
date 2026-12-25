@@ -8,7 +8,7 @@ import {
   type Plan,
   type PlanRow,
 } from '../../application/plans';
-import { localDate, regimenFields } from '../../domain/model';
+import { localDate, regimenFields, type Regimen } from '../../domain/model';
 import { plannedEnd } from '../../domain/plan-links';
 import { Copy, FormDialog, Notice } from '../components';
 import { useI18n } from '../language';
@@ -124,7 +124,7 @@ export function ChangePlanForm({
             data.times.length !== before.times.length
           }
           paused={current.status === 'paused'}
-          replaces={upcoming?.startOn}
+          replaces={upcoming}
         />
       ) : (
         <>
@@ -166,10 +166,11 @@ function ChangeReview({
   /** What a day looks like changed, so written instructions may no longer match. */
   dailyChanged: boolean;
   paused: boolean;
-  replaces?: string;
+  replaces: Regimen | null;
 }) {
   const t = useTheme();
-  const { tr, date } = useI18n();
+  const i18n = useI18n();
+  const { tr, date } = i18n;
   const day = date(startOn);
   const changed = rows.filter((row) => row.changed);
   const same = rows.filter((row) => !row.changed);
@@ -251,7 +252,12 @@ function ChangeReview({
         </Notice>
       )}
       {replaces && (
-        <Notice>{tr('forms.replacesChange', { date: date(replaces) })}</Notice>
+        <Notice>
+          {tr('forms.replacesChange', {
+            date: date(replaces.startOn),
+            plan: planBrief(replaces, i18n),
+          })}
+        </Notice>
       )}
       {paused && <Notice>{tr('forms.staysPaused')}</Notice>}
       <Copy muted size={13}>
