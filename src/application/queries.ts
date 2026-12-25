@@ -303,7 +303,12 @@ export function healthTimeline(
       detail: replaced
         ? facts(
             tr('records.planChanged', { date: i18n.date(plan.startOn) }),
-            next.get(replaced) !== plan.id && tr('records.planChangeCancelled'),
+            next.get(replaced) !== plan.id &&
+              tr(
+                next.has(replaced)
+                  ? 'records.planChangeReplaced'
+                  : 'records.planChangeCancelled',
+              ),
             quantity(plan.amount, plan.unit),
             planTimes(plan, i18n),
             plan.instructions,

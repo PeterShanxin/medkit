@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { message, UserError, userError } from '../../i18n';
 import {
@@ -37,9 +37,11 @@ export function ChangePlanForm({
   const i18n = useI18n();
   const { tr, unit, date } = i18n;
   const { state, run } = useRecords();
-  const { showMessage } = useSaved();
+  const { showMessage, clear } = useSaved();
+  // The notice of an earlier change would seem to be about this one.
+  useEffect(clear, []);
   // The person decides about the plan of this moment. Saving refuses a later one.
-  const [{ current, upcoming, started, before }] = useState(() => ({
+  const [{ current, upcoming, seen, started, before }] = useState(() => ({
     ...plan,
     started: plan.current.startOn <= localDate(),
     before: { ...plan.current, endOn: plannedEnd(state!, plan.current) },
@@ -60,9 +62,11 @@ export function ChangePlanForm({
   });
   const [draft, setDraft] = useState(initial);
   const [reviewing, setReviewing] = useState(false);
-  const medicine = state!.medicines.find(
-    (item) => item.id === current.medicineId,
-  )!;
+  // Another tab can delete the records while the form is open. Saving then says so.
+  const [opened] = useState(state!);
+  const medicine = [state!, opened]
+    .flatMap(({ medicines }) => medicines)
+    .find((item) => item.id === current.medicineId)!;
   const data = {
     ...planData(draft),
     medicineId: medicine.id,
@@ -91,8 +95,8 @@ export function ChangePlanForm({
       submitLabel={tr(reviewing ? 'forms.saveChange' : 'forms.reviewChange')}
       onClose={onClose}
       onBack={reviewing ? () => setReviewing(false) : undefined}
-      onSubmit={async (edit) => {
-        check();
+      onSubmit={async (edit, retry) => {
+        if (!retry) check();
         if (!reviewing) {
           setReviewing(true);
           return 'next';
@@ -103,7 +107,7 @@ export function ChangePlanForm({
               type: 'regimen.change',
               id,
               replaces: current.id,
-              seen: current.updatedAt,
+              seen,
               started,
               data,
             },
@@ -124,6 +128,11 @@ export function ChangePlanForm({
           startOn={data.startOn}
           rows={rows()}
           linked={!!data.episodeId}
+          dailyChanged={
+            data.amount !== before.amount ||
+            data.kind !== before.kind ||
+            data.times.length !== before.times.length
+          }
           paused={current.status === 'paused'}
           replaces={upcoming?.startOn}
         />
@@ -143,6 +152,7 @@ export function ChangePlanForm({
             unitName={unit(medicine.unit)}
             startLabel={tr(started ? 'forms.changeFrom' : 'forms.startDate')}
             startHint={started ? tr('forms.changeFromHint') : undefined}
+            startFirst={started}
           />
         </>
       )}
@@ -155,6 +165,7 @@ function ChangeReview({
   startOn,
   rows,
   linked,
+  dailyChanged,
   paused,
   replaces,
 }: {
@@ -162,6 +173,8 @@ function ChangeReview({
   startOn: string;
   rows: PlanRow[];
   linked: boolean;
+  /** What a day looks like changed, so written instructions may no longer match. */
+  dailyChanged: boolean;
   paused: boolean;
   replaces?: string;
 }) {
@@ -171,9 +184,6 @@ function ChangeReview({
   const changed = rows.filter((row) => row.changed);
   const same = rows.filter((row) => !row.changed);
   const kept = same.find((row) => row.field === 'instructions');
-  const doseChanged = changed.some(({ field }) =>
-    ['amount', 'times'].includes(field),
-  );
   return (
     <>
       <View style={{ gap: 4 }}>
@@ -245,7 +255,7 @@ function ChangeReview({
             ))}
         </View>
       </View>
-      {kept && doseChanged && (
+      {kept && dailyChanged && (
         <Notice>
           {tr('forms.instructionsUnchanged', { instructions: kept.after })}
         </Notice>
@@ -272,18 +282,24 @@ export function CancelChangeForm({
   const i18n = useI18n();
   const { tr, date } = i18n;
   const { state, run } = useRecords();
+  const { showMessage, clear } = useSaved();
+  useEffect(clear, []);
   const [opened] = useState(plan);
-  const { current, upcoming } = opened;
+  const { current, upcoming, seen } = opened;
   return (
     <FormDialog
       title={tr('plans.cancelChangeTitle')}
-      submitLabel={tr('plans.keepPlan')}
+      submitLabel={tr('plans.cancelChange')}
       onClose={onClose}
-      onSubmit={async (edit) => {
-        checkVersion(state!, opened);
-        await run(
-          [{ type: 'regimen.keep', id: current.id, seen: current.updatedAt }],
-          edit,
+      onBack={onClose}
+      onSubmit={async (edit, retry) => {
+        if (!retry) checkVersion(state!, opened);
+        await run([{ type: 'regimen.keep', id: current.id, seen }], edit);
+        showMessage(
+          message('plans.changeCancelled', {
+            medicine: current.medicine.name,
+            date: date(upcoming!.startOn),
+          }),
         );
       }}
     >

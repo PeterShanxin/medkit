@@ -1,6 +1,5 @@
 import { toDate, type Language, type Localizer } from '../i18n';
 import {
-  dayBefore,
   localDate,
   type Dose,
   type MedicineSnapshot,
@@ -8,7 +7,7 @@ import {
   type State,
   type Unit,
 } from '../domain/model';
-import { isFinished, listPlans, planTimes } from './plans';
+import { isFinished, listPlans, planEnd, planTimes } from './plans';
 import { medicineStock } from './queries';
 
 export interface CardOptions {
@@ -203,11 +202,7 @@ function planSection(
       const started = version.startOn <= today;
       const paused = version.status === 'paused';
       const date = (value: string) => ({ date: cardDate(value, i18n) });
-      // A planned change ends this version the day before. That is not the end of the plan.
-      const end =
-        upcoming && version.endOn === dayBefore(upcoming.startOn)
-          ? null
-          : version.endOn;
+      const end = planEnd({ current: version, upcoming });
       return {
         order: started ? Number(paused) : 2,
         plan: {
@@ -217,12 +212,12 @@ function planSection(
             ...(started ? [] : [tr('card.planStarts', date(since))]),
           ],
           dates: [
-            ...(started ? [tr('card.planSince', date(since))] : []),
-            ...(started && version.startOn !== since
-              ? [tr('card.planChanged', date(version.startOn))]
-              : []),
+            ...(started ? [tr('card.planSince', date(version.startOn))] : []),
             ...(end
               ? [tr(started ? 'card.planUntil' : 'card.planEnds', date(end))]
+              : []),
+            ...(started && version.startOn !== since
+              ? [tr('card.planBegan', date(since))]
               : []),
           ].join(tr('card.planSeparator')),
           upcoming: upcoming && plannedChange(version, upcoming, i18n),

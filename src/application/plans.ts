@@ -8,7 +8,7 @@ import {
   type Regimen,
   type State,
 } from '../domain/model';
-import { planLinks } from '../domain/plan-links';
+import { lastUpdate, planLinks } from '../domain/plan-links';
 import type { Localizer } from '../i18n';
 
 /** What a person sees as one plan: the version of today, a planned change, and earlier versions. */
@@ -17,12 +17,12 @@ export interface Plan {
   current: Regimen;
   /** A change that starts on a later date. */
   upcoming: Regimen | null;
-  /** Every open version after this one. After a flight to the west there can be two. */
-  later: Regimen[];
   /** Versions that no longer apply, the last one first. */
   earlier: Regimen[];
   /** The first day of the plan, without a break up to the current version. */
   since: string;
+  /** When any version was last updated. A command names it, so that an old form is refused. */
+  seen: string;
 }
 
 export const isFinished = (plan: Regimen) =>
@@ -56,7 +56,7 @@ function describePlan(state: State, planId: string, today: string): Plan {
   const started = list.findLastIndex((plan) => plan.startOn <= today);
   const index = Math.max(started, 0);
   const current = list[index]!;
-  const later = list.slice(index + 1).filter((plan) => !isFinished(plan));
+  const later = list[index + 1];
   const earlier = list.slice(0, index);
   const since = earlier.reduceRight(
     (date, plan) => (plan.endOn === dayBefore(date) ? plan.startOn : date),
@@ -64,10 +64,10 @@ function describePlan(state: State, planId: string, today: string): Plan {
   );
   return {
     current,
-    upcoming: later[0] ?? null,
-    later,
+    upcoming: later && !isFinished(later) ? later : null,
     earlier: earlier.reverse(),
     since,
+    seen: lastUpdate(state, current),
   };
 }
 
@@ -105,20 +105,26 @@ export function isDoseOf(state: State, planId: string, dose: Dose): boolean {
   );
 }
 
-/** A decision about a plan also covers its planned change, so a stopped plan stays stopped. */
-export function statusCommands(
-  plan: Pick<Plan, 'current' | 'later'>,
-  status: Regimen['status'],
-): Command[] {
-  return [plan.current, ...plan.later]
-    .filter((version) => !isFinished(version))
-    .map((version): Command => ({
-      type: 'regimen.status',
-      id: version.id,
-      status,
-      seen: version.updatedAt,
-    }));
+/** The end of a plan. The day before a planned change is not one. */
+export function planEnd({
+  current,
+  upcoming,
+}: Pick<Plan, 'current' | 'upcoming'>): string | null {
+  return upcoming && current.endOn === dayBefore(upcoming.startOn)
+    ? null
+    : current.endOn;
 }
+
+/** One decision covers the whole plan, also a planned change. */
+export const statusCommand = (
+  { current, seen }: Pick<Plan, 'current' | 'seen'>,
+  status: Regimen['status'],
+): Command => ({
+  type: 'regimen.status',
+  id: current.id,
+  status,
+  seen,
+});
 
 type Planned = Pick<Regimen, 'kind' | 'times'>;
 /** When a plan is due: its times, or as needed. */

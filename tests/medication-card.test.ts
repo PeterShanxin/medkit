@@ -541,7 +541,7 @@ describe('current plan on the medication card', () => {
           plans: [
             {
               amount: '2 tablets',
-              dates: 'Since 1 Nov 2026, changed 10 Nov 2026',
+              dates: 'Since 10 Nov 2026, plan started 1 Nov 2026',
               upcoming: null,
             },
           ],

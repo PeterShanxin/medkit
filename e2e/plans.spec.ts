@@ -97,7 +97,7 @@ test('a change from today keeps the dose of this morning and the earlier plan', 
   expect(plan).toContain('CURRENT PLAN');
   expect(plan).toContain('not a record of doses taken');
   expect(plan).toMatch(/2 tablets · 08:00, 20:00/);
-  expect(plan).toContain('Since 1 Dec 2026, changed 26 Dec 2026');
+  expect(plan).toContain('Since 26 Dec 2026, plan started 1 Dec 2026');
   expect(taken).toMatch(/1 tablet · 09:00/);
   expect(taken).not.toContain('2 tablets');
   expect(
@@ -125,7 +125,12 @@ test('a planned change can be edited, starts at midnight, and can be cancelled',
   await expect(page.getByText(/Dec 27, 2026/)).toBeHidden();
 
   await button(page, 'Cancel change').click();
-  await button(page, 'Keep current plan').click();
+  await inDialog(page)
+    .getByRole('button', { name: 'Cancel change', exact: true })
+    .click();
+  await expect(
+    page.getByText('Example tablets: change from Dec 28, 2026 cancelled'),
+  ).toBeVisible();
   await expect(
     page.getByText('From Dec 28, 2026', { exact: true }),
   ).toBeHidden();
@@ -208,7 +213,9 @@ test('stopping a plan also stops its planned change', async ({ page }) => {
     page.getByText('This also applies to the change from Dec 28, 2026.'),
   ).toBeVisible();
   await button(page, 'Confirm status').click();
-  await expect(page.getByText('discontinued', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Example tablets: plan discontinued'),
+  ).toBeVisible();
   await page.clock.setFixedTime(new Date(2026, 11, 29, 9, 0));
   await page.goto('/');
   await expect(page.getByText('2 tablet · 08:00')).toBeHidden();

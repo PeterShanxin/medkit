@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   planOf,
-  statusCommands,
+  isFinished,
+  statusCommand,
   versionOn,
   type Plan,
 } from '../src/application/plans';
@@ -15,6 +16,9 @@ import { transition } from '../src/domain/transition';
 import { fixture } from './fixtures';
 import { check, runs, type Random } from './random';
 import { useZone, zones } from './zones';
+
+const statusCommands = (plan: Plan, status: Status) =>
+  isFinished(plan.current) ? [] : [statusCommand(plan, status)];
 
 type Status = Regimen['status'];
 type Said = { amount: number; times: string[] };
@@ -94,7 +98,7 @@ const firstDay = Date.UTC(2026, 9, 20) / 86_400_000;
 const dateOf = (day: number) =>
   new Date((firstDay + day) * 86_400_000).toISOString().slice(0, 10);
 const calendars = new Map<string, Intl.DateTimeFormat>(
-  zones.map((timeZone) => [
+  [...zones, 'Etc/GMT+12'].map((timeZone) => [
     timeZone,
     new Intl.DateTimeFormat('en-CA', { timeZone }),
   ]),
@@ -105,10 +109,10 @@ const dayIn = (zone: string, at: number) =>
 interface Version extends Said {
   id: string;
   status: Status;
-  /** The number of the last operation on this version. */
-  touched: number;
   /** It took the place of a version that never applied. */
   instead: boolean;
+  /** The last day that was planned for it, without a later change. */
+  last: number;
 }
 type Calendar = (Version | undefined)[];
 const lastDay = 400;
@@ -116,21 +120,22 @@ const lastDay = 400;
 /** A paper calendar: for each day, what to take. It holds no dates of a plan. */
 class Ledger {
   days: Calendar = [];
-  /** The calendar without the last change, to take it back. */
-  before: Calendar = [];
   operations = 0;
   constructor(id: string, said: Said, from: number, last: number | null) {
     this.write({ id, ...said, status: 'active' }, from, last, []);
   }
   private write(
-    version: Omit<Version, 'touched' | 'instead'>,
+    version: Omit<Version, 'instead' | 'last'>,
     from: number,
     last: number | null,
     base: Calendar,
     instead = false,
   ) {
-    const added = { ...version, touched: this.operations, instead };
-    this.before = base;
+    const added = {
+      ...version,
+      instead,
+      last: last ?? lastDay,
+    };
     this.days = Array.from({ length: lastDay }, (_, day) =>
       day < from ? base[day] : day <= (last ?? lastDay) ? added : undefined,
     );
@@ -146,6 +151,21 @@ class Ledger {
     const current = this.current(today);
     const all = [...new Set(this.days.filter((version) => !!version))];
     return all.slice(all.indexOf(current) + 1);
+  }
+  /** The calendar without a planned change: the current version goes on until its own last day. */
+  private withoutLater(today: number): Calendar {
+    const current = this.current(today);
+    const [next] = this.later(today);
+    if (!next) return this.days;
+    const start = this.days.indexOf(current);
+    const change = this.days.indexOf(next);
+    return this.days.map((version, day) =>
+      day < change
+        ? version
+        : day >= start && day <= current.last
+          ? current
+          : undefined,
+    );
   }
   upcoming(today: number): Version | undefined {
     const [next] = this.later(today);
@@ -164,12 +184,7 @@ class Ledger {
    */
   private canTakeBack(today: number) {
     const [next, ...more] = this.later(today);
-    return (
-      !next ||
-      (!more.length &&
-        !next.instead &&
-        next.touched <= this.current(today).touched)
-    );
+    return !next || (!more.length && !next.instead);
   }
   change(
     today: number,
@@ -182,10 +197,9 @@ class Ledger {
       return null;
     return () => {
       this.operations++;
-      const base = this.later(today).length ? this.before : this.days;
+      const base = this.withoutLater(today);
       const start = base.indexOf(current);
       const unused = start > today || start >= from;
-      current.touched = this.operations;
       this.write(
         { ...version, status: current.status },
         from,
@@ -206,15 +220,26 @@ class Ledger {
     )
       return null;
     return () => {
-      current.touched = ++this.operations;
-      this.days = this.before;
+      this.operations++;
+      this.days = this.withoutLater(today);
     };
   }
-  status(today: number, status: Status) {
+  /** `still` is the earliest day that has not ended somewhere. */
+  status(today: number, status: Status, still: number) {
     this.operations++;
-    for (const version of [this.current(today), ...this.later(today)])
-      if (!this.finished(version))
-        Object.assign(version, { status, touched: this.operations });
+    const current = this.current(today);
+    const finishes = status === 'completed' || status === 'discontinued';
+    // A change that did not start is not a part of a finished plan.
+    if (finishes) this.days = this.withoutLater(today);
+    for (const version of new Set(
+      this.days.filter(
+        (item) =>
+          item &&
+          (this.days.indexOf(item) >= this.days.indexOf(current) ||
+            this.days.lastIndexOf(item) >= still),
+      ),
+    ))
+      if (!this.finished(version!)) Object.assign(version!, { status });
   }
 }
 
@@ -229,6 +254,7 @@ function runSteps(list: Step[]) {
   const f = fixture();
   let now = Date.parse('2026-10-24T09:20:00.000Z');
   let zone: string = 'UTC';
+  useZone(zone);
   let state = f.state;
   const planId = randomUUID();
   const sent: { operationId: string; commands: Command[] }[] = [];
@@ -291,14 +317,14 @@ function runSteps(list: Step[]) {
     type: 'regimen.change',
     id: randomUUID(),
     replaces: plan.current.id,
-    seen: plan.current.updatedAt,
+    seen: plan.seen,
     started: plan.current.startOn <= dateOf(today),
     data: data(from, last, content),
   });
   const cancelCommand = (plan: Plan): Command => ({
     type: 'regimen.keep',
     id: plan.current.id,
-    seen: plan.current.updatedAt,
+    seen: plan.seen,
   });
 
   for (const step of list) {
@@ -327,7 +353,9 @@ function runSteps(list: Step[]) {
           !ledger.finished(ledger.current(today)),
         );
         if (commands.length)
-          send(commands, () => ledger.status(today, step.status));
+          send(commands, () =>
+            ledger.status(today, step.status, dayIn('Etc/GMT+12', now)),
+          );
         break;
       }
       case 'dose': {

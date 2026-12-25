@@ -16,8 +16,10 @@ import {
   expiringSoon,
   healthTimeline,
   inventoryAlerts,
+  plannedChanges,
   recentDoses,
 } from '../../application/queries';
+import { planBrief } from '../../application/plans';
 import { type Episode, type Regimen } from '../../domain/model';
 import { Button, Copy, Empty, Panel, SectionTitle } from '../components';
 import { DoseForm } from '../forms/DoseForm';
@@ -51,6 +53,7 @@ export function TodayScreen() {
   if (!state) return null;
   const episodes = state.episodes.filter((episode) => !episode.resolvedAt);
   const plans = activeMedications(state);
+  const changes = plannedChanges(state);
   const alerts = [
     ...inventoryAlerts(state, i18n),
     ...expiringSoon(state).map((batch) => ({
@@ -329,6 +332,16 @@ export function TodayScreen() {
                       ? tr('common.asNeeded')
                       : list(plan.times)}
                   </Copy>
+                  {changes
+                    .filter((item) => item.plan.id === plan.id)
+                    .map(({ change }) => (
+                      <Copy key={change.id} size={12} muted>
+                        {tr('today.plannedChange', {
+                          date: date(change.startOn),
+                          plan: planBrief(change, i18n),
+                        })}
+                      </Copy>
+                    ))}
                   <RecordedToday plan={plan} />
                 </View>
                 <Button

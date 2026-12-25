@@ -136,17 +136,18 @@ export function assessRecords(
       medicineIds: [],
     });
   // An earlier version of a changed plan keeps the formulation of its time.
-  const plans = listPlans(state, localDate(now)).flatMap(
-    ({ current, upcoming }) => (upcoming ? [upcoming] : [current]),
-  );
-  for (const plan of plans.filter((item) => item.status === 'active')) {
+  for (const { current, upcoming } of listPlans(state, localDate(now))) {
     const medicine = state.medicines.find(
-      (item) => item.id === plan.medicineId,
+      (item) => item.id === current.medicineId,
     );
     if (
       medicine &&
-      JSON.stringify(plan.medicine.ingredients) !==
-        JSON.stringify(medicine.ingredients)
+      [current, upcoming].some(
+        (plan) =>
+          plan?.status === 'active' &&
+          JSON.stringify(plan.medicine.ingredients) !==
+            JSON.stringify(medicine.ingredients),
+      )
     )
       findings.push({
         code: 'changed-plan-formulation',

@@ -21,6 +21,7 @@ export const records: Messages = {
   planRecorded: '已记录计划',
   planChanged: '计划从 {date}起更改',
   planChangeCancelled: '这次更改已取消',
+  planChangeReplaced: '已由后来的更改取代',
   plannedChange:
     '计划 {plan} 已记录一次更改，从 {date} 起：{amount}，{times}。',
   expiredOn: '有效期至 {date}，已过期',

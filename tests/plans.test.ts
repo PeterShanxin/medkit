@@ -10,7 +10,7 @@ import {
 import {
   listPlans,
   planOf,
-  statusCommands,
+  statusCommand,
   versionOn,
 } from '../src/application/plans';
 import { MedkitService } from '../src/application/service';
@@ -22,6 +22,10 @@ import { english } from '../src/i18n';
 import { openIndexedDb } from '../src/storage/indexeddb';
 import { fixture, medicineInput, mutate, now } from './fixtures';
 import { useZone } from './zones';
+
+const statusCommands = (...plan: Parameters<typeof statusCommand>) => [
+  statusCommand(...plan),
+];
 
 type Change = Extract<Command, { type: 'regimen.change' }>;
 type Data = Change['data'];
@@ -473,8 +477,17 @@ describe('a paused or finished plan', () => {
       const change = f.change(f.state, f.id, { startOn: '2026-11-15' });
       let state = mutate(f.state, change, on(today));
       state = apply(state, statusCommands(planOf(state, f.id, today)!, status));
-      expect(statuses(state)).toEqual([status, status]);
-      expect(activeMedications(state, '2026-11-20')).toEqual([]);
+      const paused = status === 'paused';
+      expect(statuses(state)).toEqual([
+        status,
+        paused ? 'paused' : 'discontinued',
+      ]);
+      for (const day of [today, '2026-11-20'])
+        expect(activeMedications(state, day)).toEqual([]);
+      // A change that never started is not a part of a finished plan.
+      const later = planOf(state, f.id, '2026-11-20')!;
+      expect(later.current.id).toBe(paused ? change.id : f.id);
+      expect(later.earlier).toHaveLength(paused ? 1 : 0);
     },
   );
   it('stays paused after a change, and then resumes', () => {
@@ -527,18 +540,60 @@ describe('a paused or finished plan', () => {
         'before archiving',
       );
     refuse();
-    // The version of today alone is not the whole plan.
-    const [current] = statusCommands(planOf(state, f.id, today)!, 'completed');
-    state = apply(state, [current!], on(today, '12:02'));
-    refuse();
     state = apply(
       state,
-      [{ type: 'regimen.status', id: third.id, status: 'completed' }],
-      on(today, '12:03'),
+      statusCommands(planOf(state, f.id, today)!, 'completed'),
+      on(today, '12:02'),
     );
     state = mutate(state, archive, on(today, '12:09'));
     expect(state.medicines[0]!.archived).toBe(true);
-    expect(row(state, f.id).status).toBe('active');
+  });
+  it('is finished also where the day before the change has not ended', () => {
+    const f = planned();
+    const second = f.change(f.state, f.id, { amount: 2 });
+    let state = mutate(f.state, second, on(today, '01:00'));
+    state = apply(
+      state,
+      statusCommands(planOf(state, f.id, today)!, 'discontinued'),
+      on(today, '02:00'),
+    );
+    // An assistant without a time zone still has 8 November.
+    expect(activeMedications(state, '2026-11-08')).toEqual([]);
+  });
+
+  /** An earlier release shows every version as a plan of its own and sends no `seen`. */
+  const press = (id: string, status: 'paused' | 'discontinued'): Command[] => [
+    { type: 'regimen.status', id, status },
+  ];
+  it('stops its planned change also from an earlier release', () => {
+    const f = planned();
+    const change = f.change(f.state, f.id, { startOn: '2026-11-15' });
+    const state = apply(
+      mutate(f.state, change, on(today)),
+      press(f.id, 'discontinued'),
+    );
+    expect(activeMedications(state, '2026-11-20')).toEqual([]);
+  });
+  it('goes on when an earlier release stops only the planned change', () => {
+    const f = planned();
+    const change = f.change(f.state, f.id, { startOn: '2026-11-15' });
+    const state = apply(
+      mutate(f.state, change, on(today)),
+      press(change.id, 'discontinued'),
+    );
+    expect(activeMedications(state, '2026-11-20')[0]!.id).toBe(f.id);
+    expect(planOf(state, f.id, today)!.upcoming).toBeNull();
+    // It can be changed again.
+    mutate(state, f.change(state, f.id, { amount: 3 }), on(today, '12:05'));
+  });
+  it('asks an earlier release to reload while the date of the change is unclear', () => {
+    const f = planned();
+    const change = f.change(f.state, f.id, { amount: 2 });
+    const state = mutate(f.state, change, on(today, '01:00'));
+    for (const id of [f.id, change.id])
+      expect(() =>
+        apply(state, press(id, 'discontinued'), on(today, '02:00')),
+      ).toThrow('changed after you opened it');
   });
   it('cannot be changed while the medicine is in the archive', () => {
     const f = planned();

@@ -17,7 +17,7 @@ export const card: Messages = {
   planPaused: '已暂停',
   planStarts: '{date}开始',
   planSince: '自{date}起',
-  planChanged: '{date}更改',
+  planBegan: '计划始于{date}',
   planUntil: '{date}结束',
   planEnds: '{date}结束',
   planFrom: '{date}起：{amount}，{times}',

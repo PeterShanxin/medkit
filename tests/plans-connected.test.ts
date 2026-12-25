@@ -12,13 +12,17 @@ import {
   changeSchema,
   type ConnectedRecords,
 } from '../src/application/connected/contracts';
-import { planOf, statusCommands } from '../src/application/plans';
+import { planOf, statusCommand } from '../src/application/plans';
 import type { RecordStore } from '../src/application/service';
 import type { Command } from '../src/domain/commands';
 import { exportSchema, regimenSchema, type State } from '../src/domain/model';
 import { validateState } from '../src/domain/invariants';
 import { ConnectedService } from '../src/storage/connected-client';
 import { fixture, mutate, now } from './fixtures';
+
+const statusCommands = (...plan: Parameters<typeof statusCommand>) => [
+  statusCommand(...plan),
+];
 
 const cleanup: (() => Promise<unknown> | unknown)[] = [];
 afterEach(async () => {
@@ -304,12 +308,14 @@ describe('the owner of connected records', () => {
       return answer;
     });
     let cached: State | null = null;
-    const cache: RecordStore = {
+    // Only the parts of a store that a download uses.
+    const cache = {
       read: async () => cached,
-      transact: async (update) => (cached = update(cached)),
+      transact: async (update: Parameters<RecordStore['transact']>[0]) =>
+        (cached = update(cached)),
       clear: async () => {},
       close: () => {},
-    };
+    } as RecordStore;
     const client = new ConnectedService(cache, s.subject);
     const shown = await client.load();
     const edit = client.beginEdit(randomUUID(), shown);

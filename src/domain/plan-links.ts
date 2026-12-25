@@ -67,3 +67,19 @@ export function plannedEnd(state: State, plan: Regimen): string | null {
   const { next, plannedEnd } = planLinks(state);
   return next.has(plan.id) ? (plannedEnd.get(plan.id) ?? null) : plan.endOn;
 }
+
+/** When any version of a plan was last updated. It shows whether a form is out of date. */
+export function lastUpdate(state: State, plan: Regimen): string {
+  const { previous, next } = planLinks(state);
+  const version = (id: string | undefined) =>
+    state.regimens.find((item) => item.id === id);
+  let last = plan.updatedAt;
+  for (const links of [previous, next])
+    for (
+      let item = version(links.get(plan.id));
+      item;
+      item = version(links.get(item.id))
+    )
+      if (Date.parse(item.updatedAt) > Date.parse(last)) last = item.updatedAt;
+  return last;
+}

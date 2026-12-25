@@ -35,17 +35,34 @@ export function PlanFields({
   unitName,
   startLabel,
   startHint,
+  startFirst = false,
 }: {
   draft: PlanDraft;
   change(next: Partial<PlanDraft>): void;
   unitName: string;
   startLabel: string;
   startHint?: string;
+  startFirst?: boolean;
 }) {
   const { tr } = useI18n();
   const { state } = useRecords();
+  const start = (
+    <>
+      <DateField
+        label={startLabel}
+        value={draft.startOn}
+        onChange={(startOn) => change({ startOn })}
+      />
+      {startHint && (
+        <Copy size={12} muted style={{ marginTop: -10 }}>
+          {startHint}
+        </Copy>
+      )}
+    </>
+  );
   return (
     <>
+      {startFirst && start}
       <Field
         label={tr('forms.plannedAmountIn', { unit: unitName })}
         value={draft.amount}
@@ -75,16 +92,7 @@ export function PlanFields({
         placeholder={tr('forms.instructionsPlaceholder')}
         multiline
       />
-      <DateField
-        label={startLabel}
-        value={draft.startOn}
-        onChange={(startOn) => change({ startOn })}
-      />
-      {startHint && (
-        <Copy size={12} muted style={{ marginTop: -10 }}>
-          {startHint}
-        </Copy>
-      )}
+      {!startFirst && start}
       <DateField
         label={tr('forms.endDateOptional')}
         value={draft.endOn}

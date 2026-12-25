@@ -40,6 +40,8 @@ The adapter checks token, expiry, subject, and scopes on every call. It re-reads
 
 The tools that depend on today's date (`list_medicines`, `search_medicines`, `get_active_medications`, `get_inventory_alerts` and `get_medication_context_summary`) take an optional `timeZone`, such as `Asia/Singapore`. The assistant sends the user's time zone, because MedKit does not store one. `limitations` always names the date and time zone that the answer used. Without `timeZone`, the answer uses the time zone of the computer that runs the tool, which is UTC on Cloudflare, and says that the user's own date can differ.
 
+A plan that was changed has a new ID. The tools return the version of the user's own date, and `limitations` names a recorded change that starts later. No tool can create or change a plan.
+
 Every result includes the snapshot export time and limitations. Update access by exporting again and issuing a new grant, then revoking the old one. There are no write tools or arbitrary database queries.
 
 ```sh

@@ -71,7 +71,7 @@ export const commandSchema = z.discriminatedUnion('type', [
       type: z.literal('regimen.change'),
       id: idSchema,
       replaces: idSchema,
-      /** When the replaced plan was last updated, to refuse a change of an outdated one. */
+      /** When any version of the plan was last updated, to refuse a change of an outdated one. */
       seen: timestampSchema,
       /** Whether the replaced plan has started. The person's own date decides. */
       started: z.boolean(),

@@ -15,7 +15,7 @@ export const card = {
   planPaused: 'Paused',
   planStarts: 'Starts {date}',
   planSince: 'Since {date}',
-  planChanged: 'changed {date}',
+  planBegan: 'plan started {date}',
   planUntil: 'until {date}',
   planEnds: 'Until {date}',
   planFrom: 'From {date}: {amount}, {times}',

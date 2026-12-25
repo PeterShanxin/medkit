@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { ChevronDown, ChevronUp, Plus } from 'lucide-react-native';
 import { router } from 'expo-router';
+import { message } from '../../i18n';
 import {
   isFinished,
   listPlans,
   planBrief,
-  statusCommands,
+  planEnd,
+  statusCommand,
   type Plan,
 } from '../../application/plans';
 import { type Regimen, localDate } from '../../domain/model';
@@ -17,12 +19,14 @@ import { PlanForm } from '../forms/PlanForm';
 import { useI18n } from '../language';
 import { RecordedToday } from '../RecordedToday';
 import { PageHeading } from '../Shell';
+import { useSaved } from '../saved';
 import { useRecords } from '../store';
 import { useTheme } from '../theme';
 
 export function PlansScreen() {
   const { state, run } = useRecords();
   const { tr, date } = useI18n();
+  const { showMessage } = useSaved();
   const [adding, setAdding] = useState(false);
   const [dose, setDose] = useState<Regimen | null>(null);
   const [change, setChange] = useState<{
@@ -97,9 +101,15 @@ export function PlansScreen() {
           title={tr('plans.updateStatus')}
           onClose={() => setChange(null)}
           submitLabel={tr('plans.confirmStatus')}
-          onSubmit={(edit) =>
-            run(statusCommands(change.plan, change.status), edit)
-          }
+          onSubmit={async (edit) => {
+            await run([statusCommand(change.plan, change.status)], edit);
+            showMessage(
+              message('plans.statusSaved', {
+                medicine: change.plan.current.medicine.name,
+                status: { key: `plans.status_${change.status}` },
+              }),
+            );
+          }}
         >
           <Copy>
             {tr(`plans.mark_${change.status}`, {
@@ -141,6 +151,7 @@ function PlanPanel({
   const today = localDate();
   const row = { flexDirection: 'row', flexWrap: 'wrap', gap: 8 } as const;
   const open = !isFinished(current);
+  const end = planEnd(plan);
   return (
     <Panel>
       <View
@@ -172,17 +183,20 @@ function PlanPanel({
       </Copy>
       <Copy size={12} muted style={{ marginTop: 10 }}>
         {[
-          // A planned change ends this version. That is not the end of the plan.
-          upcoming || !current.endOn
-            ? tr('plans.since', { date: date(since) })
-            : tr('plans.dates', {
-                start: date(since),
-                end: date(current.endOn),
-              }),
+          end
+            ? tr('plans.dates', {
+                start: date(current.startOn),
+                end: date(end),
+              })
+            : tr('plans.since', { date: date(current.startOn) }),
           ...(current.startOn === since
             ? []
-            : [tr('plans.changedOn', { date: date(current.startOn) })]),
-          ...(upcoming || current.endOn ? [] : [tr('plans.noEndDate')]),
+            : [tr('plans.beganOn', { date: date(since) })]),
+          ...(open
+            ? end || upcoming
+              ? []
+              : [tr('plans.noEndDate')]
+            : [tr('plans.endedOn', { date: date(current.updatedAt) })]),
           tr(`plans.source_${current.source}`),
         ].join(' · ')}
       </Copy>

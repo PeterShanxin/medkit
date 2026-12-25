@@ -18,6 +18,7 @@ export const records = {
   planRecorded: 'Plan recorded',
   planChanged: 'Plan changed from {date}',
   planChangeCancelled: 'this change was cancelled',
+  planChangeReplaced: 'replaced by a later change',
   plannedChange:
     'Plan {plan} has a recorded change that starts on {date}: {amount}, {times}.',
   expiredOn: 'Expired {date}',

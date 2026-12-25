@@ -24,6 +24,7 @@ export const today = {
     'Names, ingredients, stock, and expiry. Ready when you need them.',
   viewAll: 'View all',
   record: 'Record',
+  plannedChange: 'From {date}: {plan}',
   recordedToday: 'Recorded today: {times}',
   noPlans: 'No active plans',
   noPlansDetail:

@@ -155,7 +155,7 @@ function DoseFields({
         keyboard="decimal-pad"
         placeholder={tr('forms.amountPlaceholder')}
       />
-      {plan?.kind === 'scheduled' && (
+      {(plan?.kind === 'scheduled' || draft.outcome !== 'taken') && (
         <Choice
           label={tr('forms.doseOutcome')}
           value={draft.outcome}
@@ -320,29 +320,24 @@ export function DoseForm({
     };
   });
   // After midnight, a person can record a dose of the day before a change.
-  const planAt = (at: string) => {
-    const time = tryDateTime(at);
-    return (
-      plan && ((time && versionOn(state!, plan.id, localDate(time))) || plan)
-    );
+  const [version, setVersion] = useState(plan);
+  const [amountTyped, setAmountTyped] = useState(false);
+  const change: Change = (next) => {
+    if (next.amount !== undefined) setAmountTyped(true);
+    // A half-typed date says nothing about the day.
+    const time = next.at !== undefined && plan && tryDateTime(next.at);
+    const planned = time
+      ? (versionOn(state!, plan.id, localDate(time)) ?? plan)
+      : version;
+    setVersion(planned);
+    setDraft((current) => ({
+      ...current,
+      ...(planned &&
+        planned.id !== version?.id &&
+        !amountTyped && { amount: planned.amount.toString() }),
+      ...next,
+    }));
   };
-  const version = planAt(draft.at);
-  const change: Change = (next) =>
-    setDraft((current) => {
-      const draft = { ...current, ...next };
-      const before = planAt(current.at);
-      const after = planAt(draft.at);
-      if (!before || !after || before.id === after.id) return draft;
-      return {
-        ...draft,
-        // An amount that the person typed stays.
-        amount:
-          draft.amount === before.amount.toString()
-            ? after.amount.toString()
-            : draft.amount,
-        outcome: after.kind === 'scheduled' ? draft.outcome : 'taken',
-      };
-    });
   return (
     <FormDialog
       title={tr('common.recordDose')}
@@ -394,10 +389,11 @@ function planForDay(state: State, dose: Dose, at: string) {
   const time = tryDateTime(at);
   if (!plan || !time || localDate(time) === localDate(dose.at)) return plan;
   const version = versionOn(state, plan.id, localDate(time));
-  // Another formulation could not be saved, because the dose keeps the one of its own day.
+  const medicine = state.medicines.find((item) => item.id === dose.medicineId);
+  // A new link needs the formulation of the medicine as it is now. The old link stays valid.
   return version &&
     JSON.stringify(version.medicine.ingredients) ===
-      JSON.stringify(plan.medicine.ingredients) &&
+      JSON.stringify(medicine?.ingredients) &&
     (dose.outcome === 'taken' || version.kind === 'scheduled')
     ? version
     : plan;

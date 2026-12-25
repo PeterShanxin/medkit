@@ -172,7 +172,7 @@ export const forms: Messages = {
   changeFromHint: '今天或以后。之前的日子仍按原计划。',
   currentPlan: '当前：{plan}',
   reviewChange: '查看更改',
-  reviewChangeTitle: '核实更改',
+  reviewChangeTitle: '确认更改',
   saveChange: '保存更改',
   changeSaved: '已保存计划更改：{medicine}，{date}起',
   appliesFrom: '{date}起',

@@ -6,7 +6,7 @@ import {
 } from './commands';
 import type { ErrorKey } from '../i18n';
 import { validateState } from './invariants';
-import { planLinks, plannedEnd } from './plan-links';
+import { lastUpdate, planLinks, plannedEnd } from './plan-links';
 import {
   dayBefore,
   earliestDate,
@@ -130,7 +130,7 @@ const finished = (plan: Regimen) =>
 /** The plan to update, unless it changed after the person saw it. */
 function openPlan(state: State, id: string, seen?: string): Regimen {
   const plan = find(state.regimens, id, 'error.planGone');
-  if (seen !== undefined && plan.updatedAt !== seen)
+  if (seen !== undefined && lastUpdate(state, plan) !== seen)
     throw new DomainError('error.planChanged');
   if (finished(plan)) throw new DomainError('error.planFinished');
   return plan;
@@ -153,17 +153,82 @@ function followsVersion(state: State, plan: Regimen): boolean {
 function dropPlannedChange(state: State, plan: Regimen, now: string) {
   const next = nextVersion(state, plan);
   if (!next) return;
-  if (
-    next.startOn <= earliestDate(now) ||
-    // The change was itself changed, paused or finished, and `seen` cannot show that.
-    Date.parse(next.updatedAt) > Date.parse(plan.updatedAt) ||
-    nextVersion(state, next)
-  )
+  if (next.startOn <= earliestDate(now) || nextVersion(state, next))
     throw new DomainError('error.planChanged');
   plan.endOn = plannedEnd(state, plan);
   if (finished(next)) return;
   next.status = 'discontinued';
   next.updatedAt = now;
+}
+
+/**
+ * A decision covers every version that can still apply somewhere, so a stopped plan does not
+ * come back with a planned change or in another time zone.
+ */
+function setPlanStatus(
+  state: State,
+  command: Extract<Command, { type: 'regimen.status' }>,
+  now: string,
+  operationId: string,
+) {
+  const { status, seen } = command;
+  const plan = openPlan(state, command.id, seen);
+  if (status === 'active') availableMedicine(state, plan.medicineId);
+  const { previous, next } = planLinks(state);
+  const linked = (id: string | undefined) =>
+    state.regimens.find((item) => item.id === id);
+  const earlier: Regimen[] = [];
+  for (
+    let version = linked(previous.get(plan.id)), after = plan;
+    version && next.get(version.id) === after.id;
+    after = version, version = linked(previous.get(version.id))
+  )
+    if (
+      !finished(version) &&
+      version.endOn &&
+      version.endOn >= earliestDate(now)
+    )
+      earlier.push(version);
+  const later: Regimen[] = [];
+  for (
+    let version = linked(next.get(plan.id));
+    version;
+    version = linked(next.get(version.id))
+  )
+    if (version.startOn > earliestDate(now)) later.push(version);
+  // An earlier release shows each version as a plan of its own. While only a part of the world
+  // has the date of the change, it cannot say which of them the person means.
+  const edge = [...(earlier.length ? [plan] : []), ...later].some(
+    (version) => version.startOn <= latestDate(now),
+  );
+  if (seen === undefined && edge) throw new DomainError('error.planChanged');
+  const set = (version: Regimen, value: Regimen['status']) => {
+    if (finished(version)) return;
+    version.status = value;
+    version.updatedAt = now;
+  };
+  const cancelChange = (version: Regimen) => {
+    version.endOn = plannedEnd(state, version);
+    version.updatedAt = now;
+    state.audit.push({
+      id: operationId,
+      at: now,
+      action: 'regimen.keep',
+      entityId: version.id,
+    });
+  };
+  const finishes = status === 'completed' || status === 'discontinued';
+  if (earlier[0] && plan.startOn > latestDate(now)) {
+    // This is only the planned change. The plan itself goes on.
+    [plan, ...later].forEach((version) =>
+      set(version, finishes ? 'discontinued' : status),
+    );
+    if (finishes) cancelChange(earlier[0]);
+    return;
+  }
+  [...earlier, plan].forEach((version) => set(version, status));
+  later.forEach((version) => set(version, finishes ? 'discontinued' : status));
+  if (finishes && later.length) cancelChange(plan);
 }
 
 /**
@@ -310,14 +375,9 @@ function apply(
       });
       return;
     }
-    case 'regimen.status': {
-      const plan = openPlan(state, command.id, command.seen);
-      if (command.status === 'active')
-        availableMedicine(state, plan.medicineId);
-      plan.status = command.status;
-      plan.updatedAt = now;
+    case 'regimen.status':
+      setPlanStatus(state, command, now, operationId);
       return;
-    }
     case 'regimen.change':
       changePlan(state, command, now, operationId);
       return;
