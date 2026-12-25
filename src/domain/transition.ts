@@ -141,11 +141,24 @@ function nextVersion(state: State, plan: Regimen): Regimen | undefined {
   return next ? find(state.regimens, next, 'error.planGone') : undefined;
 }
 
+/** Whether a version that applied comes before this one. */
+function followsVersion(state: State, plan: Regimen): boolean {
+  const { previous, unused } = planLinks(state);
+  let id = previous.get(plan.id);
+  while (id && unused.has(id)) id = previous.get(id);
+  return id !== undefined;
+}
+
 /** Takes back a planned change, which must not have started, and gives the plan its own end date. */
 function dropPlannedChange(state: State, plan: Regimen, now: string) {
   const next = nextVersion(state, plan);
   if (!next) return;
-  if (next.startOn <= earliestDate(now))
+  if (
+    next.startOn <= earliestDate(now) ||
+    // The change was itself changed, paused or finished, and `seen` cannot show that.
+    Date.parse(next.updatedAt) > Date.parse(plan.updatedAt) ||
+    nextVersion(state, next)
+  )
     throw new DomainError('error.planChanged');
   plan.endOn = plannedEnd(state, plan);
   if (finished(next)) return;
@@ -182,6 +195,9 @@ function changePlan(
   const end = plan.endOn;
   const lastDay = dayBefore(data.startOn);
   const used = started && plan.startOn <= lastDay;
+  // The earlier version ends the day before this one, so another start leaves a gap or an overlap.
+  if (!used && data.startOn !== plan.startOn && followsVersion(state, plan))
+    throw new DomainError('error.planChanged');
   state.regimens.push({
     ...data,
     amount: exactAmount(data.amount),

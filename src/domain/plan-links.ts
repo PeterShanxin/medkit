@@ -22,7 +22,10 @@ const known = new WeakMap<
   { length: number; links: PlanLinks }
 >();
 
-export function planLinks({ audit }: Pick<State, 'audit'>): PlanLinks {
+export function planLinks({
+  audit,
+  regimens,
+}: Pick<State, 'audit' | 'regimens'>): PlanLinks {
   const saved = known.get(audit);
   if (saved?.length === audit.length) return saved.links;
   const links: PlanLinks = {
@@ -31,15 +34,23 @@ export function planLinks({ audit }: Pick<State, 'audit'>): PlanLinks {
     unused: new Set(),
     plannedEnd: new Map(),
   };
+  const ids = new Set(regimens.map((plan) => plan.id));
+  const linked = new Set<string>();
   audit.forEach((entry, index) => {
     if (entry.action === 'regimen.keep') links.next.delete(entry.entityId);
     if (entry.action !== 'regimen.change') return;
     const replaced = audit[index - 1];
     if (
       replaced?.id !== entry.id ||
-      !['regimen.replace', 'regimen.withdraw'].includes(replaced.action)
+      !['regimen.replace', 'regimen.withdraw'].includes(replaced.action) ||
+      // A damaged trail can name a missing plan, or link plans in a circle.
+      !ids.has(entry.entityId) ||
+      !ids.has(replaced.entityId) ||
+      entry.entityId === replaced.entityId ||
+      linked.has(entry.entityId)
     )
       return;
+    linked.add(entry.entityId).add(replaced.entityId);
     links.previous.set(entry.entityId, replaced.entityId);
     links.next.set(replaced.entityId, entry.entityId);
     links.plannedEnd.set(replaced.entityId, replaced.reason || null);

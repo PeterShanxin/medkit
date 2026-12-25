@@ -15,6 +15,8 @@ export interface Plan {
   current: Regimen;
   /** A change that starts on a later date. */
   upcoming: Regimen | null;
+  /** Every open version after this one. After a flight to the west there can be two. */
+  later: Regimen[];
   /** Versions that no longer apply, the last one first. */
   earlier: Regimen[];
   /** The first day of the plan, without a break up to the current version. */
@@ -52,7 +54,7 @@ function describePlan(state: State, planId: string, today: string): Plan {
   const started = list.findLastIndex((plan) => plan.startOn <= today);
   const index = Math.max(started, 0);
   const current = list[index]!;
-  const later = list[index + 1];
+  const later = list.slice(index + 1).filter((plan) => !isFinished(plan));
   const earlier = list.slice(0, index);
   const since = earlier.reduceRight(
     (date, plan) => (plan.endOn === dayBefore(date) ? plan.startOn : date),
@@ -60,7 +62,8 @@ function describePlan(state: State, planId: string, today: string): Plan {
   );
   return {
     current,
-    upcoming: later && !isFinished(later) ? later : null,
+    upcoming: later[0] ?? null,
+    later,
     earlier: earlier.reverse(),
     since,
   };
@@ -102,11 +105,10 @@ export function isDoseOf(state: State, planId: string, dose: Dose): boolean {
 
 /** A decision about a plan also covers its planned change, so a stopped plan stays stopped. */
 export function statusCommands(
-  plan: Pick<Plan, 'current' | 'upcoming'>,
+  plan: Pick<Plan, 'current' | 'later'>,
   status: Regimen['status'],
 ): Command[] {
-  return [plan.current, plan.upcoming]
-    .filter((version) => version !== null)
+  return [plan.current, ...plan.later]
     .filter((version) => !isFinished(version))
     .map((version): Command => ({
       type: 'regimen.status',

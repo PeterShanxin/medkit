@@ -316,6 +316,7 @@ test('medication card separates doses taken from stock at home and saves a PDF',
   const sections = async () =>
     (await card.getAttribute('aria-label'))!.split('AT HOME');
   const [taken, home] = await sections();
+  expect(taken).toMatch(/CURRENT PLAN[\s\S]*No current plan recorded\./);
   expect(taken).toContain('Example tablets (示例药品)');
   expect(taken).not.toContain('Unused syrup');
   expect(home).toMatch(
@@ -340,6 +341,8 @@ test('medication card separates doses taken from stock at home and saves a PDF',
   await page.getByRole('checkbox', { name: 'Doses taken' }).click();
   await expect(card).not.toHaveAttribute('aria-label', /TAKEN/);
   await page.getByRole('checkbox', { name: 'Medicines at home' }).click();
+  await expect(card).toHaveAttribute('aria-label', /CURRENT PLAN/);
+  await page.getByRole('checkbox', { name: 'Current plan' }).click();
   await expect(
     page.getByText('Choose at least one section to show.'),
   ).toBeVisible();
@@ -366,11 +369,11 @@ test('an open medication card is made again when the date changes', async ({
   const card = page.getByRole('img', { name: /^Medication card/ });
   await expect(card).toHaveAttribute(
     'aria-label',
-    /24 Nov 2026 to 23 Dec 2026/,
+    /As of 23 Dec 2026\.[\s\S]*As needed[\s\S]*24 Nov 2026 to 23 Dec 2026/,
   );
   await page.clock.fastForward('03:00');
   await expect(card).toHaveAttribute(
     'aria-label',
-    /25 Nov 2026 to 24 Dec 2026/,
+    /As of 24 Dec 2026\.[\s\S]*As needed[\s\S]*25 Nov 2026 to 24 Dec 2026/,
   );
 });
