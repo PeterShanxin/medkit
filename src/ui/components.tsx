@@ -468,12 +468,16 @@ export function FormDialog({
   onSubmit,
   submitLabel,
   destructive = false,
+  onBack,
 }: React.PropsWithChildren<{
   title: string;
   onClose(): void;
-  onSubmit(edit: RecordEdit): Promise<void>;
+  /** A form with several steps stays open when a step answers `next`. */
+  onSubmit(edit: RecordEdit): Promise<void | 'next'>;
   submitLabel?: string;
   destructive?: boolean;
+  /** Goes to the step before this one, instead of closing the form. */
+  onBack?(): void;
 }>) {
   const t = useTheme();
   const { tr, say } = useI18n();
@@ -493,13 +497,21 @@ export function FormDialog({
   const full = tight || !!area;
   // The last attempt, while nobody knows whether it was saved. Only the same one is safe to
   // send again, so the answers stay as they are.
-  const [unknown, setUnknown] = useState<(() => Promise<void>) | null>(null);
+  const [unknown, setUnknown] = useState<(() => Promise<void | 'next'>) | null>(
+    null,
+  );
   const clearError = useCallback(() => setError(null), []);
   const locked = saving || !!unknown;
   useEffect(() => {
     if (Platform.OS === 'web')
       (fields.current as unknown as HTMLElement).inert = locked;
   }, [locked]);
+  // Another step starts at its top, without the error of the last one.
+  const step = !!onBack;
+  useEffect(() => {
+    content.current?.scrollTo({ y: 0, animated: false });
+    setError(null);
+  }, [step]);
   // Without room for a second fixed part, the error is the first thing in the form.
   useEffect(() => {
     if (error && tight) content.current?.scrollTo({ y: 0, animated: false });
@@ -510,8 +522,7 @@ export function FormDialog({
     setError(null);
     const attempt = unknown ?? (() => onSubmit(edit));
     try {
-      await attempt();
-      onClose();
+      if ((await attempt()) !== 'next') onClose();
     } catch (cause) {
       const problem = formErrorMessage(cause, 'error.notSaved');
       setUnknown(() =>
@@ -636,12 +647,12 @@ export function FormDialog({
               gap: 10,
             }}
           >
-            {!tight && (
+            {(!tight || onBack) && (
               <Button
-                label={tr('common.cancel')}
+                label={onBack ? tr('common.back') : tr('common.cancel')}
                 kind="quiet"
-                disabled={saving}
-                onPress={onClose}
+                disabled={saving || (!!onBack && !!unknown)}
+                onPress={onBack ?? onClose}
               />
             )}
             <Button

@@ -55,6 +55,7 @@ export const common: Messages = {
   shareCancelled: '已取消分享，文件未保存。',
   save: '保存',
   cancel: '取消',
+  back: '返回',
   saving: '正在保存…',
   choose: '请选择',
   retry: '重试',

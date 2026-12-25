@@ -1,9 +1,17 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Plus } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Plus } from 'lucide-react-native';
 import { router } from 'expo-router';
+import {
+  isFinished,
+  listPlans,
+  planBrief,
+  statusCommands,
+  type Plan,
+} from '../../application/plans';
 import { type Regimen, localDate } from '../../domain/model';
 import { Button, Copy, Empty, FormDialog, Panel } from '../components';
+import { CancelChangeForm, ChangePlanForm } from '../forms/ChangePlanForm';
 import { DoseForm } from '../forms/DoseForm';
 import { PlanForm } from '../forms/PlanForm';
 import { useI18n } from '../language';
@@ -14,14 +22,15 @@ import { useTheme } from '../theme';
 
 export function PlansScreen() {
   const { state, run } = useRecords();
-  const t = useTheme();
-  const { tr, list, quantity } = useI18n();
+  const { tr, date } = useI18n();
   const [adding, setAdding] = useState(false);
   const [dose, setDose] = useState<Regimen | null>(null);
   const [change, setChange] = useState<{
-    plan: Regimen;
+    plan: Plan;
     status: Regimen['status'];
   } | null>(null);
+  const [changing, setChanging] = useState<Plan | null>(null);
+  const [cancelling, setCancelling] = useState<Plan | null>(null);
   if (!state) return null;
   const hasMedicine = state.medicines.some((medicine) => !medicine.archived);
   return (
@@ -40,92 +49,18 @@ export function PlansScreen() {
       </PageHeading>
       {state.regimens.length ? (
         <View style={{ gap: 18 }}>
-          {[...state.regimens].reverse().map((plan) => (
-            <Panel key={plan.id}>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  gap: 20,
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Copy size={23} weight="medium">
-                    {plan.medicine.name}
-                  </Copy>
-                  <Copy muted size={13} style={{ marginTop: 6 }}>
-                    {quantity(plan.amount, plan.unit)} ·{' '}
-                    {plan.kind === 'as-needed'
-                      ? tr('common.asNeeded')
-                      : list(plan.times)}
-                  </Copy>
-                  <RecordedToday plan={plan} />
-                </View>
-                <Copy size={12} weight="medium" style={{ color: t.accent }}>
-                  {plan.status === 'active' &&
-                  plan.endOn &&
-                  plan.endOn < localDate()
-                    ? tr('plans.endPassed')
-                    : plan.status === 'active' && plan.startOn > localDate()
-                      ? tr('plans.startsLater')
-                      : tr(`plans.status_${plan.status}`)}
-                </Copy>
-              </View>
-              <Copy size={14} style={{ marginTop: 20 }}>
-                {plan.instructions}
-              </Copy>
-              <Copy size={12} muted style={{ marginTop: 10 }}>
-                {plan.endOn
-                  ? tr('plans.dates', { start: plan.startOn, end: plan.endOn })
-                  : `${plan.startOn} · ${tr('plans.noEndDate')}`}{' '}
-                · {tr(`plans.source_${plan.source}`)}
-              </Copy>
-              {['active', 'paused'].includes(plan.status) && (
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    flexWrap: 'wrap',
-                    gap: 8,
-                    marginTop: 20,
-                  }}
-                >
-                  <Button
-                    label={tr('plans.recordDose')}
-                    kind="secondary"
-                    small
-                    onPress={() => setDose(plan)}
-                  />
-                  <Button
-                    label={
-                      plan.status === 'active'
-                        ? tr('plans.pause')
-                        : tr('plans.resume')
-                    }
-                    kind="quiet"
-                    small
-                    onPress={() =>
-                      setChange({
-                        plan,
-                        status: plan.status === 'active' ? 'paused' : 'active',
-                      })
-                    }
-                  />
-                  <Button
-                    label={tr('plans.complete')}
-                    kind="quiet"
-                    small
-                    onPress={() => setChange({ plan, status: 'completed' })}
-                  />
-                  <Button
-                    label={tr('plans.discontinue')}
-                    kind="quiet"
-                    small
-                    onPress={() => setChange({ plan, status: 'discontinued' })}
-                  />
-                </View>
-              )}
-            </Panel>
-          ))}
+          {listPlans(state)
+            .reverse()
+            .map((plan) => (
+              <PlanPanel
+                key={plan.current.id}
+                plan={plan}
+                onRecord={() => setDose(plan.current)}
+                onChange={() => setChanging(plan)}
+                onCancelChange={() => setCancelling(plan)}
+                onStatus={(status) => setChange({ plan, status })}
+              />
+            ))}
         </View>
       ) : (
         <Empty
@@ -148,32 +83,234 @@ export function PlansScreen() {
       )}
       {adding && <PlanForm onClose={() => setAdding(false)} />}
       {dose && <DoseForm plan={dose} onClose={() => setDose(null)} />}
+      {changing && (
+        <ChangePlanForm plan={changing} onClose={() => setChanging(null)} />
+      )}
+      {cancelling && (
+        <CancelChangeForm
+          plan={cancelling}
+          onClose={() => setCancelling(null)}
+        />
+      )}
       {change && (
         <FormDialog
           title={tr('plans.updateStatus')}
           onClose={() => setChange(null)}
           submitLabel={tr('plans.confirmStatus')}
           onSubmit={(edit) =>
-            run(
-              [
-                {
-                  type: 'regimen.status',
-                  id: change.plan.id,
-                  status: change.status,
-                },
-              ],
-              edit,
-            )
+            run(statusCommands(change.plan, change.status), edit)
           }
         >
           <Copy>
             {tr(`plans.mark_${change.status}`, {
-              medicine: change.plan.medicine.name,
+              medicine: change.plan.current.medicine.name,
             })}
           </Copy>
+          {change.plan.upcoming && (
+            <Copy>
+              {tr('plans.alsoPlannedChange', {
+                date: date(change.plan.upcoming.startOn),
+              })}
+            </Copy>
+          )}
           <Copy muted>{tr('plans.statusLimit')}</Copy>
         </FormDialog>
       )}
     </>
+  );
+}
+
+function PlanPanel({
+  plan,
+  onRecord,
+  onChange,
+  onCancelChange,
+  onStatus,
+}: {
+  plan: Plan;
+  onRecord(): void;
+  onChange(): void;
+  onCancelChange(): void;
+  onStatus(status: Regimen['status']): void;
+}) {
+  const t = useTheme();
+  const i18n = useI18n();
+  const { tr, date } = i18n;
+  const [showEarlier, setShowEarlier] = useState(false);
+  const { current, upcoming, earlier, since } = plan;
+  const today = localDate();
+  const row = { flexDirection: 'row', flexWrap: 'wrap', gap: 8 } as const;
+  const open = !isFinished(current);
+  return (
+    <Panel>
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          gap: 20,
+        }}
+      >
+        <View style={{ flex: 1 }}>
+          <Copy size={23} weight="medium">
+            {current.medicine.name}
+          </Copy>
+          <Copy muted size={13} style={{ marginTop: 6 }}>
+            {planBrief(current, i18n)}
+          </Copy>
+          <RecordedToday plan={current} />
+        </View>
+        <Copy size={12} weight="medium" style={{ color: t.accent }}>
+          {current.status === 'active' && current.endOn && current.endOn < today
+            ? tr('plans.endPassed')
+            : current.status === 'active' && current.startOn > today
+              ? tr('plans.startsLater')
+              : tr(`plans.status_${current.status}`)}
+        </Copy>
+      </View>
+      <Copy size={14} style={{ marginTop: 20 }}>
+        {current.instructions}
+      </Copy>
+      <Copy size={12} muted style={{ marginTop: 10 }}>
+        {[
+          // A planned change ends this version. That is not the end of the plan.
+          upcoming || !current.endOn
+            ? tr('plans.since', { date: date(since) })
+            : tr('plans.dates', {
+                start: date(since),
+                end: date(current.endOn),
+              }),
+          ...(current.startOn === since
+            ? []
+            : [tr('plans.changedOn', { date: date(current.startOn) })]),
+          ...(upcoming || current.endOn ? [] : [tr('plans.noEndDate')]),
+          tr(`plans.source_${current.source}`),
+        ].join(' · ')}
+      </Copy>
+      {upcoming && (
+        <View
+          style={{
+            backgroundColor: t.soft,
+            borderRadius: 14,
+            padding: 16,
+            marginTop: 18,
+            gap: 6,
+          }}
+        >
+          <Copy size={13} weight="medium" style={{ color: t.accent }}>
+            {tr('plans.plannedChange', { date: date(upcoming.startOn) })}
+          </Copy>
+          <Copy weight="medium">{planBrief(upcoming, i18n)}</Copy>
+          {upcoming.instructions !== current.instructions && (
+            <Copy size={14}>{upcoming.instructions}</Copy>
+          )}
+          {upcoming.endOn && (
+            <Copy size={12} muted>
+              {tr('plans.dates', {
+                start: date(upcoming.startOn),
+                end: date(upcoming.endOn),
+              })}
+            </Copy>
+          )}
+          {open && (
+            <View style={{ ...row, marginTop: 6, marginLeft: -10 }}>
+              <Button
+                label={tr('plans.editChange')}
+                kind="quiet"
+                small
+                onPress={onChange}
+              />
+              <Button
+                label={tr('plans.cancelChange')}
+                kind="quiet"
+                small
+                onPress={onCancelChange}
+              />
+            </View>
+          )}
+        </View>
+      )}
+      {(open || upcoming) && (
+        <>
+          <View style={{ ...row, marginTop: 20 }}>
+            <Button
+              label={tr('plans.recordDose')}
+              kind="secondary"
+              small
+              onPress={onRecord}
+            />
+            {open && !upcoming && (
+              <Button
+                label={tr('plans.change')}
+                kind="secondary"
+                small
+                onPress={onChange}
+              />
+            )}
+          </View>
+          <View
+            style={{
+              ...row,
+              borderTopWidth: 1,
+              borderColor: t.line,
+              marginTop: 16,
+              paddingTop: 10,
+            }}
+          >
+            <Button
+              label={
+                current.status === 'active'
+                  ? tr('plans.pause')
+                  : tr('plans.resume')
+              }
+              kind="quiet"
+              small
+              onPress={() =>
+                onStatus(current.status === 'active' ? 'paused' : 'active')
+              }
+            />
+            <Button
+              label={tr('plans.complete')}
+              kind="quiet"
+              small
+              onPress={() => onStatus('completed')}
+            />
+            <Button
+              label={tr('plans.discontinue')}
+              kind="quiet"
+              small
+              onPress={() => onStatus('discontinued')}
+            />
+          </View>
+        </>
+      )}
+      {!!earlier.length && (
+        <View style={{ borderTopWidth: 1, borderColor: t.line, marginTop: 10 }}>
+          <View style={{ ...row, marginTop: 10 }}>
+            <Button
+              label={tr('plans.earlier', { count: earlier.length })}
+              icon={showEarlier ? ChevronUp : ChevronDown}
+              kind="quiet"
+              small
+              onPress={() => setShowEarlier(!showEarlier)}
+            />
+          </View>
+          {showEarlier &&
+            earlier.map((version) => (
+              <View key={version.id} style={{ marginTop: 12, gap: 3 }}>
+                <Copy size={12} muted>
+                  {tr('plans.dates', {
+                    start: date(version.startOn),
+                    end: date(version.endOn!),
+                  })}
+                </Copy>
+                <Copy size={14} weight="medium">
+                  {planBrief(version, i18n)}
+                </Copy>
+                <Copy size={13}>{version.instructions}</Copy>
+              </View>
+            ))}
+        </View>
+      )}
+    </Panel>
   );
 }

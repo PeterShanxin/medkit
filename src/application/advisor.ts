@@ -1,5 +1,6 @@
 import { type Localizer } from '../i18n';
 import { localDate, type MedicineSnapshot, type State } from '../domain/model';
+import { listPlans } from './plans';
 import { inventoryAlerts, medicineStock } from './queries';
 
 export interface Finding {
@@ -134,9 +135,11 @@ export function assessRecords(
       detail: tr('advisor.contextMissingDetail'),
       medicineIds: [],
     });
-  for (const plan of state.regimens.filter(
-    (item) => item.status === 'active',
-  )) {
+  // An earlier version of a changed plan keeps the formulation of its time.
+  const plans = listPlans(state, localDate(now)).flatMap(
+    ({ current, upcoming }) => (upcoming ? [upcoming] : [current]),
+  );
+  for (const plan of plans.filter((item) => item.status === 'active')) {
     const medicine = state.medicines.find(
       (item) => item.id === plan.medicineId,
     );

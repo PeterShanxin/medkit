@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { message, UserError, userError } from '../../i18n';
+import { isFinished, listPlans, planBrief } from '../../application/plans';
 import { localDate } from '../../domain/model';
-import { Choice, Copy, Field, FormDialog } from '../components';
-import { parseNumberInput, plainInput } from '../format';
-import { DateField } from '../fields/DateField';
-import { TimesField } from '../fields/TimesField';
+import { Choice, Copy, FormDialog, Notice } from '../components';
 import { useI18n } from '../language';
 import { useSaved } from '../saved';
 import { useRecords, uuid } from '../store';
+import { planData, PlanFields, type PlanDraft } from './PlanFields';
 
 export function PlanForm({
   medicineId,
@@ -16,22 +15,31 @@ export function PlanForm({
   medicineId?: string;
   onClose(): void;
 }) {
-  const { tr, unit } = useI18n();
+  const i18n = useI18n();
+  const { tr, unit } = i18n;
   const { state, run } = useRecords();
   const { showMessage } = useSaved();
   const medicines = state!.medicines.filter((item) => !item.archived);
   const [selected, setSelected] = useState(
     medicineId ?? medicines[0]?.id ?? '',
   );
-  const [amount, setAmount] = useState('');
-  const [instructions, setInstructions] = useState('');
-  const [kind, setKind] = useState('');
-  const [times, setTimes] = useState(['08:00']);
-  const [startOn, setStart] = useState(localDate());
-  const [endOn, setEnd] = useState('');
-  const [source, setSource] = useState('user');
-  const [episodeId, setEpisode] = useState('');
+  const [draft, setDraft] = useState<PlanDraft>({
+    amount: '',
+    kind: '',
+    times: ['08:00'],
+    instructions: '',
+    startOn: localDate(),
+    endOn: '',
+    source: 'user',
+    episodeId: '',
+  });
   const medicine = medicines.find((item) => item.id === selected);
+  const existing = listPlans(state!).find(
+    ({ current }) =>
+      current.medicineId === selected &&
+      !isFinished(current) &&
+      !(current.endOn && current.endOn < localDate()),
+  );
   return (
     <FormDialog
       title={tr('forms.planTitle')}
@@ -39,24 +47,18 @@ export function PlanForm({
       onClose={onClose}
       onSubmit={async (edit) => {
         if (!medicine) throw userError('error.addMedicineFirst');
-        if (!amount.trim()) throw new UserError(message('forms.enterAmount'));
-        if (!kind) throw new UserError(message('forms.choosePlanType'));
+        if (!draft.amount.trim())
+          throw new UserError(message('forms.enterAmount'));
+        if (!draft.kind) throw new UserError(message('forms.choosePlanType'));
         await run(
           [
             {
               type: 'regimen.add',
               id: uuid(),
               data: {
+                ...planData(draft),
                 medicineId: medicine.id,
-                amount: parseNumberInput(amount),
                 unit: medicine.unit,
-                instructions,
-                kind: kind as 'scheduled' | 'as-needed',
-                times: kind === 'scheduled' ? times.map(plainInput) : [],
-                startOn: plainInput(startOn),
-                endOn: plainInput(endOn) || null,
-                source: source as 'user' | 'clinician',
-                episodeId: episodeId || null,
               },
             },
           ],
@@ -70,68 +72,23 @@ export function PlanForm({
         value={selected}
         onChange={(value) => {
           setSelected(value);
-          setAmount('');
+          setDraft((current) => ({ ...current, amount: '' }));
         }}
         options={medicines.map((item) => ({
           value: item.id,
           label: item.name,
         }))}
       />
-      <Field
-        label={tr('forms.plannedAmountIn', {
-          unit: medicine ? unit(medicine.unit) : tr('forms.unitFallback'),
-        })}
-        value={amount}
-        onChange={setAmount}
-        keyboard="decimal-pad"
-      />
-      <Choice
-        label={tr('forms.planType')}
-        value={kind}
-        startOpen
-        onChange={setKind}
-        options={[
-          { value: 'as-needed', label: tr('common.asNeeded') },
-          { value: 'scheduled', label: tr('common.scheduled') },
-        ]}
-      />
-      {kind === 'scheduled' && <TimesField times={times} onChange={setTimes} />}
-      <Field
-        label={tr('forms.instructions')}
-        value={instructions}
-        onChange={setInstructions}
-        placeholder={tr('forms.instructionsPlaceholder')}
-        multiline
-      />
-      <DateField
-        label={tr('forms.startDate')}
-        value={startOn}
-        onChange={setStart}
-      />
-      <DateField
-        label={tr('forms.endDateOptional')}
-        value={endOn}
-        onChange={setEnd}
-      />
-      <Choice
-        label={tr('forms.instructionSource')}
-        value={source}
-        onChange={setSource}
-        options={[
-          { value: 'user', label: tr('forms.userEntered') },
-          { value: 'clinician', label: tr('forms.clinicianProvided') },
-        ]}
-      />
-      <Choice
-        label={tr('forms.relatedEpisode')}
-        value={episodeId}
-        onChange={setEpisode}
-        options={[
-          { value: '', label: tr('forms.noEpisode') },
-          ...state!.episodes
-            .filter((episode) => !episode.resolvedAt)
-            .map((episode) => ({ value: episode.id, label: episode.title })),
-        ]}
+      {existing && (
+        <Notice>
+          {tr('forms.planExists', { plan: planBrief(existing.current, i18n) })}
+        </Notice>
+      )}
+      <PlanFields
+        draft={draft}
+        change={(next) => setDraft((current) => ({ ...current, ...next }))}
+        unitName={medicine ? unit(medicine.unit) : tr('forms.unitFallback')}
+        startLabel={tr('forms.startDate')}
       />
       <Copy muted size={13}>
         {tr('forms.planLimit')}
