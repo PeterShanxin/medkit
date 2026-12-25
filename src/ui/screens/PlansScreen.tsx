@@ -4,8 +4,10 @@ import { ChevronDown, ChevronUp, Plus } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { message } from '../../i18n';
 import {
+  checkPlan,
   isFinished,
   listPlans,
+  openVersion,
   planBrief,
   planEnd,
   statusCommand,
@@ -101,7 +103,8 @@ export function PlansScreen() {
           title={tr('plans.updateStatus')}
           onClose={() => setChange(null)}
           submitLabel={tr('plans.confirmStatus')}
-          onSubmit={async (edit) => {
+          onSubmit={async (edit, retry) => {
+            if (!retry) checkPlan(state, change.plan);
             await run([statusCommand(change.plan, change.status)], edit);
             showMessage(
               message('plans.statusSaved', {
@@ -152,6 +155,8 @@ function PlanPanel({
   const row = { flexDirection: 'row', flexWrap: 'wrap', gap: 8 } as const;
   const open = !isFinished(current);
   const end = planEnd(plan);
+  const stoppedOn = open ? null : localDate(current.updatedAt);
+  const status = openVersion(plan)?.status;
   return (
     <Panel>
       <View
@@ -183,20 +188,21 @@ function PlanPanel({
       </Copy>
       <Copy size={12} muted style={{ marginTop: 10 }}>
         {[
-          end
+          end && (!stoppedOn || end < stoppedOn)
             ? tr('plans.dates', {
                 start: date(current.startOn),
                 end: date(end),
               })
-            : tr('plans.since', { date: date(current.startOn) }),
+            : tr(current.startOn > today ? 'plans.startsOn' : 'plans.since', {
+                date: date(current.startOn),
+              }),
           ...(current.startOn === since
             ? []
             : [tr('plans.beganOn', { date: date(since) })]),
-          ...(open
-            ? end || upcoming
-              ? []
-              : [tr('plans.noEndDate')]
-            : [tr('plans.endedOn', { date: date(current.updatedAt) })]),
+          ...(stoppedOn && !(end && end < stoppedOn)
+            ? [tr('plans.endedOn', { date: date(stoppedOn) })]
+            : []),
+          ...(open && !end && !upcoming ? [tr('plans.noEndDate')] : []),
           tr(`plans.source_${current.source}`),
         ].join(' · ')}
       </Copy>
@@ -243,7 +249,7 @@ function PlanPanel({
           )}
         </View>
       )}
-      {(open || upcoming) && (
+      {status && (
         <>
           <View style={{ ...row, marginTop: 20 }}>
             <Button
@@ -272,14 +278,12 @@ function PlanPanel({
           >
             <Button
               label={
-                current.status === 'active'
-                  ? tr('plans.pause')
-                  : tr('plans.resume')
+                status === 'active' ? tr('plans.pause') : tr('plans.resume')
               }
               kind="quiet"
               small
               onPress={() =>
-                onStatus(current.status === 'active' ? 'paused' : 'active')
+                onStatus(status === 'active' ? 'paused' : 'active')
               }
             />
             <Button

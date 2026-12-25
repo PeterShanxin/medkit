@@ -292,7 +292,7 @@ export function healthTimeline(
         episodeId: dose.episodeId,
       });
   }
-  const { previous, next } = planLinks(state);
+  const { previous, next, cancelled } = planLinks(state);
   for (const plan of state.regimens) {
     const replaced = previous.get(plan.id);
     entries.push({
@@ -303,12 +303,10 @@ export function healthTimeline(
       detail: replaced
         ? facts(
             tr('records.planChanged', { date: i18n.date(plan.startOn) }),
-            next.get(replaced) !== plan.id &&
-              tr(
-                next.has(replaced)
-                  ? 'records.planChangeReplaced'
-                  : 'records.planChangeCancelled',
-              ),
+            cancelled.has(plan.id)
+              ? tr('records.planChangeCancelled')
+              : next.get(replaced) !== plan.id &&
+                  tr('records.planChangeReplaced'),
             quantity(plan.amount, plan.unit),
             planTimes(plan, i18n),
             plan.instructions,

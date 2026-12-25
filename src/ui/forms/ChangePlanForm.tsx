@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { message, UserError, userError } from '../../i18n';
 import {
+  checkPlan,
   comparePlans,
   planBrief,
-  planOf,
   type Plan,
   type PlanRow,
 } from '../../application/plans';
-import { localDate, regimenFields, type State } from '../../domain/model';
+import { localDate, regimenFields } from '../../domain/model';
 import { plannedEnd } from '../../domain/plan-links';
 import { Copy, FormDialog, Notice } from '../components';
 import { useI18n } from '../language';
@@ -16,16 +16,6 @@ import { useSaved } from '../saved';
 import { useRecords, uuid } from '../store';
 import { useTheme } from '../theme';
 import { planData, PlanFields, type PlanDraft } from './PlanFields';
-
-/** Midnight can pass while a form is open, and then another version applies. */
-function checkVersion(state: State, plan: Plan) {
-  const now = planOf(state, plan.current.id);
-  if (
-    now?.current.id !== plan.current.id ||
-    now.upcoming?.id !== plan.upcoming?.id
-  )
-    throw userError('error.planChanged');
-}
 
 export function ChangePlanForm({
   plan,
@@ -80,7 +70,7 @@ export function ChangePlanForm({
     if (!draft.amount.trim()) throw new UserError(message('forms.enterAmount'));
     regimenFields.parse(data);
     if (data.startOn < localDate()) throw userError('error.changeInPast');
-    checkVersion(state!, { ...plan, current, upcoming });
+    checkPlan(state!, { ...plan, current, upcoming });
     if (
       !rows().some((row) => row.changed) ||
       (upcoming && JSON.stringify(draft) === JSON.stringify(initial))
@@ -293,7 +283,7 @@ export function CancelChangeForm({
       onClose={onClose}
       onBack={onClose}
       onSubmit={async (edit, retry) => {
-        if (!retry) checkVersion(state!, opened);
+        if (!retry) checkPlan(state!, opened);
         await run([{ type: 'regimen.keep', id: current.id, seen }], edit);
         showMessage(
           message('plans.changeCancelled', {

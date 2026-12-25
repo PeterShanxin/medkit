@@ -10,9 +10,11 @@ import {
 import {
   listPlans,
   planOf,
+  checkPlan,
   statusCommand,
   versionOn,
 } from '../src/application/plans';
+import { assessRecords } from '../src/application/advisor';
 import { MedkitService } from '../src/application/service';
 import type { Command } from '../src/domain/commands';
 import { validateState } from '../src/domain/invariants';
@@ -593,7 +595,107 @@ describe('a paused or finished plan', () => {
     for (const id of [f.id, change.id])
       expect(() =>
         apply(state, press(id, 'discontinued'), on(today, '02:00')),
+      ).toThrow('Reload MedKit');
+  });
+  it('is not stopped by a form that stayed open until the change had started', () => {
+    const f = planned();
+    const change = f.change(f.state, f.id, { startOn: '2026-11-15' });
+    const state = mutate(f.state, change, on(today));
+    const opened = planOf(state, f.id, '2026-11-14')!;
+    // Stopping only the version before the change would leave the new one active.
+    for (const status of ['paused', 'discontinued'] as const)
+      expect(() =>
+        apply(state, statusCommands(opened, status), on('2026-11-15', '12:30')),
       ).toThrow('changed after you opened it');
+    expect(() => checkPlan(state, opened)).toThrow(
+      'changed after you opened it',
+    );
+    const now = planOf(state, f.id, '2026-11-15')!;
+    const stopped = apply(
+      state,
+      statusCommands(now, 'discontinued'),
+      on('2026-11-15', '12:30'),
+    );
+    expect(activeMedications(stopped, '2026-11-15')).toEqual([]);
+  });
+  it('can still be stopped after an earlier release stopped only a part of it', () => {
+    const f = planned();
+    const change = f.change(f.state, f.id, { startOn: '2026-11-15' });
+    const state = structuredClone(mutate(f.state, change, on(today)));
+    row(state, f.id).status = 'discontinued';
+    const plan = planOf(state, f.id, today)!;
+    expect(plan.upcoming!.id).toBe(change.id);
+    const stopped = apply(state, statusCommands(plan, 'discontinued'));
+    expect(activeMedications(stopped, '2026-11-20')).toEqual([]);
+    expect(planOf(stopped, f.id, today)!.upcoming).toBeNull();
+  });
+  it('is changed only by a form that knows whether it has started', () => {
+    const f = planned();
+    const change = f.change(f.state, f.id, { startOn: '2026-11-20' });
+    expect(() =>
+      mutate(f.state, { ...change, started: false }, on(today)),
+    ).toThrow('changed after you opened it');
+    const later = planned({ startOn: '2026-11-15' });
+    const early = later.change(later.state, later.id, {
+      startOn: '2026-11-20',
+    });
+    expect(() =>
+      mutate(later.state, { ...early, started: true }, on(today)),
+    ).toThrow('changed after you opened it');
+  });
+  it('says in the history whether a change was cancelled or replaced', () => {
+    const f = planned();
+    const first = f.change(f.state, f.id, { startOn: '2026-11-15' });
+    let state = mutate(f.state, first, on(today));
+    const plan = planOf(state, f.id, today)!;
+    state = mutate(
+      state,
+      { type: 'regimen.keep', id: f.id, seen: plan.seen },
+      on(today, '12:01'),
+    );
+    const second = f.change(state, f.id, { startOn: '2026-11-16' });
+    state = mutate(state, second, on(today, '12:02'));
+    const third = f.change(state, f.id, { startOn: '2026-11-17' });
+    state = mutate(state, third, on(today, '12:03'));
+    const detail = (id: string) =>
+      healthTimeline(state, english).find((entry) => entry.id === id)!.detail;
+    expect(detail(first.id)).toContain('this change was cancelled');
+    expect(detail(second.id)).toContain('replaced by a later change');
+    expect(detail(third.id)).not.toMatch(/cancelled|replaced/);
+  });
+  it('is checked with its planned change after the label of the medicine changed', () => {
+    const f = planned();
+    const relabel: Command = {
+      type: 'medicine.save',
+      id: f.medicineId,
+      data: {
+        ...medicineInput,
+        ingredients: [{ name: 'Paracetamol', amount: 650, unit: 'mg', per: 1 }],
+      },
+    };
+    const found = (state: State) =>
+      assessRecords(state, english, on(today, '13:00')).findings.filter(
+        ({ code }) => code === 'changed-plan-formulation',
+      ).length;
+    // The version of today is still for the old label.
+    let state = mutate(f.state, relabel, on(today));
+    const change = f.change(state, f.id, { startOn: '2026-11-15' });
+    state = mutate(state, change, on(today, '12:01'));
+    expect(found(state)).toBe(1);
+    // A change from today is for the new one.
+    const fixed = f.change(f.state, f.id, { startOn: today });
+    expect(
+      found(mutate(mutate(f.state, relabel, on(today)), fixed, on(today))),
+    ).toBe(0);
+    expect(
+      found(
+        apply(
+          state,
+          statusCommands(planOf(state, f.id, today)!, 'completed'),
+          on(today, '12:02'),
+        ),
+      ),
+    ).toBe(0);
   });
   it('cannot be changed while the medicine is in the archive', () => {
     const f = planned();

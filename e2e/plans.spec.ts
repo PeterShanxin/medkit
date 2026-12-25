@@ -241,3 +241,23 @@ test('a review that stays open over midnight does not save a date that has passe
     page.getByText('2 tablet · 08:00', { exact: true }),
   ).toBeVisible();
 });
+
+test('a double tap neither skips the check of a change nor loses the answers', async ({
+  page,
+}) => {
+  await addPlan(page);
+  await button(page, 'Change plan').click();
+  await page.getByLabel('Planned amount (tablet)', { exact: true }).fill('2');
+  await button(page, 'Review changes').dblclick();
+  await expect(
+    page.getByRole('heading', { name: 'Check the change', exact: true }),
+  ).toBeVisible();
+  // The second tap lands where Save change appears, so wait for what it would do.
+  await page.waitForTimeout(300);
+  await expect(button(page, 'Save change')).toBeVisible();
+  await expect(button(page, 'Back')).toBeEnabled();
+  await button(page, 'Back').dblclick();
+  await expect(
+    page.getByLabel('Planned amount (tablet)', { exact: true }),
+  ).toHaveValue('2');
+});

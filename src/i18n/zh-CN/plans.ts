@@ -14,6 +14,7 @@ export const plans: Messages = {
   status_discontinued: '计划已停用',
   dates: '{start} 至 {end}',
   since: '自 {date}起',
+  startsOn: '{date}开始',
   beganOn: '计划始于 {date}',
   endedOn: '{date}结束',
   statusSaved: '{medicine}：{status}',

@@ -65,6 +65,8 @@ export const error = {
     'A finished plan stays in history. Create a new plan to restart.',
   planChanged:
     'This plan changed after you opened it, so nothing was saved. Close this form and open it again.',
+  planReload:
+    'This plan is changing today. Reload MedKit to use the current version, then try again.',
   changeInPast: 'A change can start today or later. Choose another date.',
   doseAlreadyCorrected: 'This dose has already been corrected.',
   doseDidNotReduceStock: 'This dose did not reduce stock.',

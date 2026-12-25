@@ -472,8 +472,10 @@ export function FormDialog({
 }: React.PropsWithChildren<{
   title: string;
   onClose(): void;
-  /** A form with several steps stays open when a step answers `next`. */
-  /** `retry` sends the same answers again, after nobody knew whether they were saved. */
+  /**
+   * A form with several steps stays open when a step answers `next`. `retry` sends the same
+   * answers again, after nobody knew whether they were saved.
+   */
   onSubmit(edit: RecordEdit, retry: boolean): Promise<void | 'next'>;
   submitLabel?: string;
   destructive?: boolean;
@@ -656,7 +658,9 @@ export function FormDialog({
               <Button
                 label={onBack ? tr('common.back') : tr('common.cancel')}
                 kind="quiet"
-                disabled={saving || (!!onBack && !!unknown)}
+                disabled={
+                  saving || shownStep !== step || (!!onBack && !!unknown)
+                }
                 onPress={onBack ?? onClose}
               />
             )}

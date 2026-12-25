@@ -10,6 +10,7 @@ export const plans = {
   status_discontinued: 'discontinued',
   dates: '{start} to {end}',
   since: 'Since {date}',
+  startsOn: 'Starts {date}',
   beganOn: 'plan started {date}',
   endedOn: 'ended {date}',
   statusSaved: '{medicine}: plan {status}',

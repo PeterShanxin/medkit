@@ -12,6 +12,8 @@ export interface PlanLinks {
   next: Map<string, string>;
   /** Versions that were replaced before they applied for a whole day. */
   unused: Set<string>;
+  /** Changes that were taken back before they started. */
+  cancelled: Set<string>;
   /** The end date that a replaced version had before the change. */
   plannedEnd: Map<string, string | null>;
 }
@@ -32,12 +34,17 @@ export function planLinks({
     previous: new Map(),
     next: new Map(),
     unused: new Set(),
+    cancelled: new Set(),
     plannedEnd: new Map(),
   };
   const ids = new Set(regimens.map((plan) => plan.id));
   const linked = new Set<string>();
   audit.forEach((entry, index) => {
-    if (entry.action === 'regimen.keep') links.next.delete(entry.entityId);
+    if (entry.action === 'regimen.keep') {
+      const change = links.next.get(entry.entityId);
+      if (change) links.cancelled.add(change);
+      links.next.delete(entry.entityId);
+    }
     if (entry.action !== 'regimen.change') return;
     const replaced = audit[index - 1];
     if (
@@ -56,7 +63,6 @@ export function planLinks({
     links.plannedEnd.set(replaced.entityId, replaced.reason || null);
     if (replaced.action === 'regimen.withdraw')
       links.unused.add(replaced.entityId);
-    else links.unused.delete(replaced.entityId);
   });
   known.set(audit, { length: audit.length, links });
   return links;

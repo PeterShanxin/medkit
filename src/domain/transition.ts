@@ -196,12 +196,15 @@ function setPlanStatus(
     version = linked(next.get(version.id))
   )
     if (version.startOn > earliestDate(now)) later.push(version);
+    // A form that stayed open until the change had started is about the version before it.
+    else if (seen !== undefined && !finished(version))
+      throw new DomainError('error.planChanged');
   // An earlier release shows each version as a plan of its own. While only a part of the world
   // has the date of the change, it cannot say which of them the person means.
   const edge = [...(earlier.length ? [plan] : []), ...later].some(
     (version) => version.startOn <= latestDate(now),
   );
-  if (seen === undefined && edge) throw new DomainError('error.planChanged');
+  if (seen === undefined && edge) throw new DomainError('error.planReload');
   const set = (version: Regimen, value: Regimen['status']) => {
     if (finished(version)) return;
     version.status = value;

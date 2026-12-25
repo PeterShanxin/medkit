@@ -13,7 +13,7 @@ import {
   firstRecord,
   stockEdited,
 } from '../../application/corrections';
-import { planBrief, versionOn } from '../../application/plans';
+import { canLink, planBrief, versionOn } from '../../application/plans';
 import {
   Button,
   Choice,
@@ -344,7 +344,15 @@ export function DoseForm({
       submitLabel={tr(`forms.submit_${draft.outcome}`)}
       onClose={onClose}
       onSubmit={async (edit) => {
-        await run([recordCommand(state!, draft, { id, plan: version })], edit);
+        await run(
+          [
+            recordCommand(state!, draft, {
+              id,
+              plan: version && canLink(state!, version) ? version : plan,
+            }),
+          ],
+          edit,
+        );
         showDose(id);
       }}
     >
@@ -389,11 +397,9 @@ function planForDay(state: State, dose: Dose, at: string) {
   const time = tryDateTime(at);
   if (!plan || !time || localDate(time) === localDate(dose.at)) return plan;
   const version = versionOn(state, plan.id, localDate(time));
-  const medicine = state.medicines.find((item) => item.id === dose.medicineId);
-  // A new link needs the formulation of the medicine as it is now. The old link stays valid.
+  // The old link stays valid.
   return version &&
-    JSON.stringify(version.medicine.ingredients) ===
-      JSON.stringify(medicine?.ingredients) &&
+    canLink(state, version) &&
     (dose.outcome === 'taken' || version.kind === 'scheduled')
     ? version
     : plan;

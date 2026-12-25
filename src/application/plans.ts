@@ -9,7 +9,7 @@ import {
   type State,
 } from '../domain/model';
 import { lastUpdate, planLinks } from '../domain/plan-links';
-import type { Localizer } from '../i18n';
+import { userError, type Localizer } from '../i18n';
 
 /** What a person sees as one plan: the version of today, a planned change, and earlier versions. */
 export interface Plan {
@@ -89,10 +89,29 @@ export function planOf(
     : undefined;
 }
 
+/** Midnight can pass while a form is open, and then another version applies. */
+export function checkPlan(state: State, opened: Plan) {
+  const plan = planOf(state, opened.current.id);
+  if (
+    plan?.current.id !== opened.current.id ||
+    plan.upcoming?.id !== opened.upcoming?.id
+  )
+    throw userError('error.planChanged');
+}
+
 /** The version whose dates include this one. A dose belongs to the plan of its own day. */
 export function versionOn(state: State, planId: string, date: string) {
   return versions(state, planId).find(
     (plan) => plan.startOn <= date && (!plan.endOn || plan.endOn >= date),
+  );
+}
+
+/** Only a plan for the formulation of today can be linked to a dose. */
+export function canLink(state: State, plan: Regimen): boolean {
+  const medicine = state.medicines.find((item) => item.id === plan.medicineId);
+  return (
+    JSON.stringify(plan.medicine.ingredients) ===
+    JSON.stringify(medicine?.ingredients)
   );
 }
 
@@ -115,13 +134,20 @@ export function planEnd({
     : current.endOn;
 }
 
+/** An earlier release can finish the current version alone. Its planned change is still open. */
+export const openVersion = ({
+  current,
+  upcoming,
+}: Pick<Plan, 'current' | 'upcoming'>): Regimen | null =>
+  isFinished(current) ? upcoming : current;
+
 /** One decision covers the whole plan, also a planned change. */
 export const statusCommand = (
-  { current, seen }: Pick<Plan, 'current' | 'seen'>,
+  { current, upcoming, seen }: Pick<Plan, 'current' | 'upcoming' | 'seen'>,
   status: Regimen['status'],
 ): Command => ({
   type: 'regimen.status',
-  id: current.id,
+  id: (openVersion({ current, upcoming }) ?? current).id,
   status,
   seen,
 });
