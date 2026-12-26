@@ -70,6 +70,45 @@ test('planned time preserves the selected dose day', async ({ page }) => {
   await expect(page.getByText(/^Recorded today: /)).toBeHidden();
 });
 
+test('a correction keeps an explicit deduction when the batch returns', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(morning);
+  await addPlan(page);
+  await button(page, 'Record dose').click();
+  await button(page, 'Dose outcome: Taken').click();
+  await button(page, 'Missed').click();
+  await button(page, 'Record missed dose').click();
+  await expect(inDialog(page)).toBeHidden();
+  await page.getByRole('link', { name: 'Cabinet', exact: true }).click();
+  await button(page, 'Open Example tablets').click();
+  await button(page, 'Edit batch 1').click();
+  await page.getByLabel('Acquisition date (optional)').fill('2026-12-26');
+  await button(page, 'Save batch').click();
+  await expect(inDialog(page)).toBeHidden();
+  await button(page, 'Adjust batch 1').click();
+  await page.getByLabel('Actual quantity (tablet)').fill('7');
+  await page.getByLabel('Reason', { exact: true }).fill('Counted again');
+  await button(page, 'Update stock').click();
+  await expect(inDialog(page)).toBeHidden();
+
+  await button(page, 'Correct record').click();
+  await button(page, 'Dose outcome: Missed').click();
+  await button(page, 'Taken').click();
+  const deduct = page.getByRole('checkbox', { name: /^Deduct this amount/ });
+  await expect(deduct).not.toBeChecked();
+  await deduct.click();
+  await expect(deduct).toBeChecked();
+  const at = page.getByLabel('When (local time)');
+  await at.fill('2026-12-25T09:00');
+  await expect(deduct).toBeHidden();
+  await at.fill('2026-12-26T09:00');
+  await button(page, 'Save correction').click();
+  await expect(inDialog(page)).toBeHidden();
+  await page.reload();
+  await expect(page.getByText(/^[67] tablet$/).last()).toHaveText('6 tablet');
+});
+
 test.describe('when the clocks move forward in New York', () => {
   test.use({ timezoneId: 'America/New_York' });
 
