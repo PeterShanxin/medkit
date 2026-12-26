@@ -29,6 +29,7 @@ export interface CardPlan extends CardMedicine {
   times: string;
   instructions: string;
   dates: string;
+  /** Who gave the instructions, unless the person entered them, as the top of the card says. */
   source: string;
   upcoming: {
     plan: string;
@@ -131,7 +132,10 @@ function describePlan(version: Regimen, i18n: Localizer) {
     ),
     times: planTimes(version, i18n),
     instructions: version.instructions,
-    source: i18n.tr(`plans.source_${version.source}`),
+    source:
+      version.source === 'user'
+        ? ''
+        : i18n.tr(`plans.source_${version.source}`),
   };
 }
 
@@ -162,7 +166,9 @@ function plannedChange(
       ...(next.endOn
         ? [tr('card.planEnds', { date: cardDate(next.endOn, i18n) })]
         : []),
-      ...(before.source === after.source ? [] : [after.source]),
+      ...(current.source === next.source
+        ? []
+        : [tr(`plans.source_${next.source}`)]),
       ...(current.status !== 'paused' && next.status === 'paused'
         ? [tr('card.planPaused')]
         : []),
@@ -271,7 +277,7 @@ function homeSection(state: State, now: string, i18n: Localizer): CardStock[] {
       if (!hasBatch)
         return [
           {
-            ...describe(medicine, tr('card.quantityNotRecorded'), i18n),
+            ...describe(medicine, '', i18n),
             warnings: [],
           },
         ];
@@ -284,14 +290,6 @@ function homeSection(state: State, now: string, i18n: Localizer): CardStock[] {
             ? tr('common.expired')
             : tr('card.someExpired', {
                 quantity: amountLabel(stock.expired, medicine.unit, i18n),
-              }),
-        );
-      if (stock.unknownExpiry)
-        warnings.push(
-          stock.unknownExpiry === stock.total
-            ? tr('common.expiryNotRecorded')
-            : tr('card.someWithoutExpiry', {
-                quantity: amountLabel(stock.unknownExpiry, medicine.unit, i18n),
               }),
         );
       return [
@@ -343,12 +341,13 @@ export function medicationCardText(
       item.strengths.join(tr('card.strengthSeparator')),
       item.amount,
       ...extra,
-    ].join(' · ');
+    ]
+      .filter(Boolean)
+      .join(' · ');
   const lines = [
     tr('card.title') +
       (card.sample ? ` - ${tr('card.sample').toUpperCase()}` : ''),
     tr('card.madeOn', { time: card.madeOn }),
-    tr('card.source'),
   ];
   if (card.plan) {
     lines.push('', tr('card.plan').toUpperCase(), card.plan.detail);
@@ -373,7 +372,7 @@ export function medicationCardText(
     if (!card.taken.days.length) lines.push(tr('card.noDoses'));
   }
   if (card.home) {
-    lines.push('', tr('card.home').toUpperCase(), tr('card.homeDetail'));
+    lines.push('', tr('card.home').toUpperCase());
     lines.push(...card.home.map((item) => line(item, item.warnings)));
     if (!card.home.length) lines.push(tr('card.noStock'));
   }

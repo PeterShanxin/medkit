@@ -146,7 +146,6 @@ function layout(
       weight: 'medium',
       after: 4,
     }),
-    text(tr('card.source'), { size: 13, color: muted, after: 4 }),
   );
   blocks.push(space(16));
 
@@ -219,7 +218,7 @@ function layout(
 
   if (card.home) {
     const heading = (title: string) =>
-      sectionHeading(context, title, tr('card.homeDetail'), 'pale');
+      sectionHeading(context, title, null, 'pale');
     const repeated = heading(tr('card.homeContinued'));
     blocks.push(heading(tr('card.home')));
     if (!card.home.length)
@@ -245,7 +244,7 @@ function layout(
 function sectionHeading(
   context: CanvasRenderingContext2D,
   title: string,
-  detail: string,
+  detail: string | null,
   band: 'outline' | 'solid' | 'pale',
 ): Block {
   const color = band === 'solid' ? '#FFFFFF' : ink;
@@ -258,7 +257,9 @@ function sectionHeading(
       width,
       x: MARGIN + 14,
     }),
-    textBlock(context, detail, { size: 13, color, width, x: MARGIN + 14 }),
+    ...(detail
+      ? [textBlock(context, detail, { size: 13, color, width, x: MARGIN + 14 })]
+      : []),
   ];
   const height = parts.reduce((sum, part) => sum + part.height, 0) + 20;
   return {
@@ -277,8 +278,11 @@ function sectionHeading(
         context.fillStyle = band === 'solid' ? accent : soft;
         context.fill();
       }
-      parts[0]!.draw(y + 10);
-      parts[1]!.draw(y + 10 + parts[0]!.height);
+      let position = y + 10;
+      for (const part of parts) {
+        part.draw(position);
+        position += part.height;
+      }
     },
   };
 }

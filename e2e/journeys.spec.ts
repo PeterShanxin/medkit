@@ -320,7 +320,7 @@ test('medication card separates doses taken from stock at home and saves a PDF',
   expect(taken).toContain('Example tablets (示例药品)');
   expect(taken).not.toContain('Unused syrup');
   expect(home).toMatch(
-    /Unused syrup · Example syrup, strength not recorded · 6 tablets · Expiry not recorded/,
+    /Unused syrup · Example syrup, strength not recorded · 6 tablets$/m,
   );
   const save = page.getByRole('button', { name: 'Save as PDF', exact: true });
   await expect(save).toBeEnabled();
@@ -369,11 +369,11 @@ test('an open medication card is made again when the date changes', async ({
   const card = page.getByRole('img', { name: /^Medication card/ });
   await expect(card).toHaveAttribute(
     'aria-label',
-    /As of 23 Dec 2026\.[\s\S]*As needed[\s\S]*24 Nov 2026 to 23 Dec 2026/,
+    /As of 23 Dec 2026\n[\s\S]*As needed[\s\S]*24 Nov 2026 to 23 Dec 2026/,
   );
   await page.clock.fastForward('03:00');
   await expect(card).toHaveAttribute(
     'aria-label',
-    /As of 24 Dec 2026\.[\s\S]*As needed[\s\S]*25 Nov 2026 to 24 Dec 2026/,
+    /As of 24 Dec 2026\n[\s\S]*As needed[\s\S]*25 Nov 2026 to 24 Dec 2026/,
   );
 });

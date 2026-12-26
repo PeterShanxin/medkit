@@ -140,7 +140,7 @@ describe('medication card', () => {
     expect(amounts(30)).toEqual(['1 tablet', '7 tablets', '8 tablets']);
   });
 
-  it('shows unknown strength and expiry problems, but no unchecked label', () => {
+  it('shows an unknown strength and expired stock, but no other gap', () => {
     const { state: initial } = fixture();
     const { state } = addMedicine(
       initial,
@@ -160,10 +160,10 @@ describe('medication card', () => {
     expect(card.home![0]).toMatchObject({
       strengths: ['Paracetamol, strength not recorded'],
       amount: '5 tablets',
-      warnings: ['4 tablets expired', 'Expiry not recorded for 1 tablet'],
+      warnings: ['4 tablets expired'],
     });
     expect(medicationCardText(card, english)).not.toMatch(
-      /unverified|checked/i,
+      /unverified|checked|expiry/i,
     );
   });
 
@@ -183,7 +183,7 @@ describe('medication card', () => {
         item.name,
         item.amount,
       ]),
-    ).toEqual([['No batch', 'Quantity not recorded']]);
+    ).toEqual([['No batch', '']]);
   });
 
   it('includes only the chosen sections and marks sample data', () => {
@@ -293,8 +293,7 @@ describe('current plan on the medication card', () => {
     });
     const card = medicationCard(state, everything, english, now);
     expect(card.plan).toEqual({
-      detail:
-        'As of 9 Nov 2026. What was planned, not a record of doses taken.',
+      detail: 'As of 9 Nov 2026',
       plans: [
         {
           name: 'Planned',
@@ -313,7 +312,7 @@ describe('current plan on the medication card', () => {
     expect(medicationCardText(card, english)).toContain(
       [
         'CURRENT PLAN',
-        'As of 9 Nov 2026. What was planned, not a record of doses taken.',
+        'As of 9 Nov 2026',
         'Planned (Example generic) · Paracetamol, 500 mg per tablet · 1 tablet · 08:00, 20:00',
         'With water',
         'Since 1 Nov 2026, until 30 Nov 2026 · Clinician provided',
@@ -335,11 +334,9 @@ describe('current plan on the medication card', () => {
     expect(takenNames(taken)).toEqual(['Example medicine']);
     expect(taken.plan!.plans).toEqual([]);
     expect(medicationCardText(taken, english)).toContain(
-      'No current plan recorded. The records may be incomplete.',
+      'No current plan recorded.',
     );
-    expect(medicationCardText(taken, chinese)).toContain(
-      '未记录当前计划。记录可能不完整。',
-    );
+    expect(medicationCardText(taken, chinese)).toContain('未记录当前计划。');
   });
 
   it('leaves out finished and ended plans, and keeps the last day', () => {
@@ -400,7 +397,7 @@ describe('current plan on the medication card', () => {
       medicationCard(state, everything, chinese, now),
       chinese,
     );
-    expect(text).toContain('当前计划\n截至2026年11月9日的用药计划');
+    expect(text).toContain('当前计划\n截至2026年11月9日\n');
     expect(text).toContain('1 片 · 08:00、20:00 · 已暂停');
     expect(text).toContain('1 片 · 08:00、20:00 · 2026年11月20日开始');
   });
@@ -429,7 +426,7 @@ describe('current plan on the medication card', () => {
       medicationCard(state, everything, chinese, now),
       chinese,
     );
-    expect(text).toContain('自2026年11月1日起 · 本人填写');
+    expect(text).toContain('自2026年11月1日起\n');
     expect(text).toContain(
       '2026年11月20日起：2 片，09:00\nAfter food\n2026年12月1日结束\n医生提供',
     );
@@ -457,6 +454,33 @@ describe('current plan on the medication card', () => {
     ]);
     expect(planCard(state, '2026-11-15T12:00:00.000Z').plans).toMatchObject([
       { labels: ['Starts 20 Nov 2026'], times: 'As needed', upcoming: null },
+    ]);
+  });
+
+  it('names the source of a plan only when it is not the person, or changes', () => {
+    const { state: initial, planId } = addPlan(empty, 'Own plan');
+    expect(planCard(initial).plans).toMatchObject([{ source: '' }]);
+    const text = medicationCardText(
+      medicationCard(initial, everything, english, now),
+      english,
+    );
+    expect(text).toMatch(/^Medication card\nMade .* · User entered\n\nCURRENT/);
+    expect(text.match(/entered/g)).toHaveLength(1);
+    const { state: clinic, planId: clinicPlan } = addPlan(empty, 'Clinic', {
+      source: 'clinician',
+    });
+    const startOn = '2026-11-20';
+    expect([
+      ...planCard(changePlan(initial, planId, { source: 'clinician', startOn }))
+        .plans,
+      ...planCard(changePlan(clinic, clinicPlan, { source: 'user', startOn }))
+        .plans,
+    ]).toMatchObject([
+      { source: '', upcoming: { details: ['Clinician provided'] } },
+      {
+        source: 'Clinician provided',
+        upcoming: { details: ['User entered'] },
+      },
     ]);
   });
 
@@ -503,7 +527,7 @@ describe('current plan on the medication card', () => {
         expect(
           planCard(state, new Date(2026, 10, 9, 23, 59).toISOString()),
         ).toMatchObject({
-          detail: expect.stringContaining('As of 9 Nov 2026.'),
+          detail: 'As of 9 Nov 2026',
           plans: [
             {
               amount: '1 tablet',
@@ -517,7 +541,7 @@ describe('current plan on the medication card', () => {
         expect(
           planCard(state, new Date(2026, 10, 10, 0, 0).toISOString()),
         ).toMatchObject({
-          detail: expect.stringContaining('As of 10 Nov 2026.'),
+          detail: 'As of 10 Nov 2026',
           plans: [
             {
               amount: '2 tablets',
