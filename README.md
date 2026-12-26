@@ -15,7 +15,7 @@ MedKit is a local-first Expo application for responsive Web, iOS, and Android. T
 - Confirm actual doses, missed or skipped scheduled doses, and corrections. Only explicit consumption changes stock.
 - Track overlapping health episodes, dated symptoms, consultations, reported diagnoses, and recovery in one timeline.
 - Export all records as JSON or a readable consultation summary. Delete local records with confirmation.
-- Prepare a medication card for a clinic visit. Preview it on the phone, choose the sections and period, and save a PDF. Doses taken and stock at home stay in separate sections. The card says how many strengths were not checked against the package, and can list them on a page of their own.
+- Prepare a medication card for a clinic visit. Preview it on the phone, choose the sections and period, and save a PDF. Doses taken and stock at home stay in separate sections.
 - Use the app in English or Simplified Chinese. It follows the device until you choose. The medication card and the consultation summary can use the other language.
 - Use light, dark, and system themes. Explore synthetic examples in a separate database.
 - Review local checks for expiry, duplicate recorded ingredients, incomplete context, and changed formulations.
