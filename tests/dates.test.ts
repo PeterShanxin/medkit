@@ -155,7 +155,7 @@ describe.each(zones)('a device in %s', (zone) => {
     }
     const card = medicationCard(
       state,
-      { plan: true, taken: true, home: false, days: 3 },
+      { plan: true, taken: true, home: false, unverified: false, days: 3 },
       english,
       noon,
     );
