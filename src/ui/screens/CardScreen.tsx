@@ -32,13 +32,14 @@ export function CardScreen() {
   const t = useTheme();
   const { tr, say } = useI18n();
   const i18n = useDocumentI18n();
+  const [plan, setPlan] = useState(true);
   const [taken, setTaken] = useState(true);
   const [home, setHome] = useState(true);
   const [days, setDays] = useState('30');
   const [drawn, setDrawn] = useState<DrawnCard | null>(null);
   const [error, setError] = useState<Message | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
-  // The period, times and expiry warnings depend on the date and the time zone, so a
+  // The plan, period, times and expiry warnings depend on the date and the time zone, so a
   // card left open overnight is made again.
   const { day } = useLanguageSettings();
   // Connected mode reloads the same records every few seconds. Rebuild the card
@@ -48,15 +49,16 @@ export function CardScreen() {
     JSON.stringify([
       state.medicines,
       state.batches,
+      state.regimens,
       state.doses,
       state.dataset,
     ]);
   const card = useMemo(
     () =>
       state
-        ? medicationCard(state, { taken, home, days: Number(days) }, i18n)
+        ? medicationCard(state, { plan, taken, home, days: Number(days) }, i18n)
         : null,
-    [records, taken, home, days, day, i18n],
+    [records, plan, taken, home, days, day, i18n],
   );
 
   useEffect(() => {
@@ -90,7 +92,7 @@ export function CardScreen() {
   );
 
   if (!card) return null;
-  const empty = !taken && !home;
+  const empty = !plan && !taken && !home;
   // The last preview stays visible while a changed card is drawn, but only a
   // card that matches the current choices can be saved.
   const pages = drawn?.card === card ? drawn.pages : null;
@@ -118,6 +120,9 @@ export function CardScreen() {
       setError(errorMessage(cause, 'card.notSaved'));
     }
   };
+  const divider = (
+    <View style={{ height: 1, backgroundColor: t.line, marginVertical: 14 }} />
+  );
   return (
     <>
       <View style={{ marginBottom: 18 }}>
@@ -142,6 +147,8 @@ export function CardScreen() {
       >
         <View style={{ gap: 16, width: t.wide ? 340 : undefined }}>
           <Panel>
+            <Toggle label={tr('card.plan')} value={plan} onChange={setPlan} />
+            {divider}
             <View style={{ gap: 12 }}>
               <Toggle
                 label={tr('card.dosesTaken')}
@@ -160,13 +167,7 @@ export function CardScreen() {
                 />
               )}
             </View>
-            <View
-              style={{
-                height: 1,
-                backgroundColor: t.line,
-                marginVertical: 14,
-              }}
-            />
+            {divider}
             <Toggle
               label={tr('card.medicinesAtHome')}
               value={home}

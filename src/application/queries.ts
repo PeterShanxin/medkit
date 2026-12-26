@@ -5,7 +5,9 @@ import {
   type Medicine,
   type State,
 } from '../domain/model';
+import { planLinks } from '../domain/plan-links';
 import { showAppNotes } from './connected/changes';
+import { isDoseOf, listPlans, planOf, planTimes } from './plans';
 
 export function medicineStock(
   state: State,
@@ -140,12 +142,15 @@ export function expiringSoon(state: State, today = localDate()) {
     .sort((a, b) => a.expiresOn.localeCompare(b.expiresOn));
 }
 
-/** Doses of a plan that are recorded for today, the first one first. */
+/**
+ * Doses of a plan that are recorded for today, the first one first. One that was recorded
+ * before the plan changed today counts too, so that it is not taken again.
+ */
 export function dosesToday(state: State, planId: string, today = localDate()) {
   return state.doses
     .filter(
       (dose) =>
-        dose.regimenId === planId &&
+        isDoseOf(state, planId, dose) &&
         !dose.voidedAt &&
         localDate(dose.at) === today,
     )
@@ -159,6 +164,14 @@ export function activeMedications(state: State, today = localDate()) {
       plan.startOn <= today &&
       (!plan.endOn || plan.endOn >= today),
   );
+}
+
+/** Changes of current plans that start later. Without them, a plan seems to end. */
+export function plannedChanges(state: State, today = localDate()) {
+  return activeMedications(state, today).flatMap((plan) => {
+    const change = planOf(state, plan.id, today)?.upcoming;
+    return change ? [{ plan, change }] : [];
+  });
 }
 
 export function recentDoses(state: State, limit = 30) {
@@ -279,18 +292,57 @@ export function healthTimeline(
         episodeId: dose.episodeId,
       });
   }
-  for (const plan of state.regimens)
+  const { previous, next, cancelled } = planLinks(state);
+  for (const plan of state.regimens) {
+    const replaced = previous.get(plan.id);
     entries.push({
       id: plan.id,
       kind: 'plan',
       at: plan.createdAt,
       title: plan.medicine.name,
-      detail: facts(tr('records.planRecorded'), plan.instructions),
+      detail: replaced
+        ? facts(
+            cancelled.has(plan.id)
+              ? tr('records.planChangeCancelled')
+              : next.get(replaced) !== plan.id &&
+                  tr('records.planChangeReplaced'),
+            tr('records.planChanged', { date: i18n.date(plan.startOn) }),
+            quantity(plan.amount, plan.unit),
+            planTimes(plan, i18n),
+            plan.instructions,
+          )
+        : facts(tr('records.planRecorded'), plan.instructions),
       episodeId: plan.episodeId,
     });
+  }
+  for (const { current } of listPlans(state))
+    if (current.status === 'completed' || current.status === 'discontinued')
+      entries.push({
+        id: `${current.id}-finished`,
+        kind: 'plan',
+        at: current.updatedAt,
+        title: current.medicine.name,
+        detail: tr(`records.planFinished_${current.status}`),
+        episodeId: current.episodeId,
+      });
   return entries
     .filter((entry) => !episodeId || entry.episodeId === episodeId)
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+export function plannedChangeNotes(
+  state: State,
+  i18n: Localizer,
+  today = localDate(),
+): string[] {
+  return plannedChanges(state, today).map(({ plan, change }) =>
+    i18n.tr('records.plannedChange', {
+      plan: plan.id,
+      date: change.startOn,
+      amount: i18n.quantity(change.amount, change.unit),
+      times: planTimes(change, i18n),
+    }),
+  );
 }
 
 export function medicationContext(
@@ -314,6 +366,7 @@ export function medicationContext(
       i18n.tr('records.limitIncomplete'),
       i18n.tr('records.limitPlan'),
       i18n.tr('records.limitSafety'),
+      ...plannedChangeNotes(state, i18n, today),
     ],
   };
 }
@@ -355,6 +408,7 @@ export function consultationSummary(
       facts(
         plan.medicine.name,
         quantity(plan.amount, plan.unit),
+        planTimes(plan, i18n),
         plan.instructions,
         tr(`summary.source_${plan.source}`),
       ),

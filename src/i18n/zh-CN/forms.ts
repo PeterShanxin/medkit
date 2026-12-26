@@ -163,6 +163,31 @@ export const forms: Messages = {
   userEntered: '本人填写',
   clinicianProvided: '医生提供',
   planLimit: '保存计划不会记录用药，也不会改变库存。MedKit 不会核实这些说明。',
+  planExists:
+    '这种药品已有计划：{plan}。要调整它，请在用药计划页使用“更改计划”。',
+
+  // Change a plan
+  changePlanTitle: '更改计划',
+  changeFrom: '更改生效日期',
+  changeFromHint: '今天或以后。之前的日子仍按原计划。',
+  currentPlan: '当前：{plan}',
+  reviewChange: '查看更改',
+  reviewChangeTitle: '确认更改',
+  saveChange: '保存更改',
+  changeSaved: '已保存计划更改：{medicine}，{date}起',
+  appliesFrom: '{date}起',
+  appliesToday: '今天（{date}）起',
+  side_before: '更改前',
+  side_after: '更改后',
+  unchanged: '不变',
+  instructionsUnchanged:
+    '用药说明没有更改：“{instructions}”。请确认它和新计划一致。',
+  replacesChange: '这会取代原定{date}起的更改：{plan}。',
+  staysPaused: '计划仍为已暂停。',
+  changeLimit:
+    '{date}之前的计划和所有用药记录保持不变。这里只记录已经做出的决定，MedKit 不会核实这些说明。',
+  planSame: '计划没有改动，请修改后再查看。',
+  planThatDay: '当天的计划：{plan}',
 
   // Export the consultation summary
   exportSummary: '导出',

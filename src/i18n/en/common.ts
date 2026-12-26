@@ -51,6 +51,7 @@ export const common = {
   shareCancelled: 'Sharing cancelled. The file was not saved.',
   save: 'Save',
   cancel: 'Cancel',
+  back: 'Back',
   saving: 'Saving…',
   choose: 'Choose',
   retry: 'Retry',

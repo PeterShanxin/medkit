@@ -168,6 +168,31 @@ export const forms = {
   clinicianProvided: 'Clinician provided',
   planLimit:
     'Saving a plan does not record a dose or change stock. MedKit does not verify these instructions.',
+  planExists:
+    'This medicine already has a plan: {plan}. To adjust it, use Change plan on the Plans page.',
+
+  // Change a plan
+  changePlanTitle: 'Change plan',
+  changeFrom: 'Change starts on',
+  changeFromHint: 'Today or later. Earlier days keep the plan they had.',
+  currentPlan: 'Now: {plan}',
+  reviewChange: 'Review changes',
+  reviewChangeTitle: 'Check the change',
+  saveChange: 'Save change',
+  changeSaved: 'Plan change saved: {medicine}, from {date}',
+  appliesFrom: 'From {date}',
+  appliesToday: 'From today, {date}',
+  side_before: 'Before',
+  side_after: 'After',
+  unchanged: 'Unchanged',
+  instructionsUnchanged:
+    'The instructions stay the same: “{instructions}”. Check that they still match the plan.',
+  replacesChange: 'This replaces the change planned from {date}: {plan}.',
+  staysPaused: 'The plan stays paused.',
+  changeLimit:
+    'The plan before {date} and all dose records stay as they are. This records a decision already made. MedKit does not verify these instructions.',
+  planSame: 'The plan has not changed. Edit it, then review.',
+  planThatDay: 'Plan on that day: {plan}',
 
   // Export the consultation summary
   exportSummary: 'Export',

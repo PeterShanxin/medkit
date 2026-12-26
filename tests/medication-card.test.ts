@@ -2,15 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { imagePdf } from '../src/application/image-pdf';
 import {
+  hasUnverified,
   medicationCard,
   medicationCardText,
 } from '../src/application/medication-card';
-import { english } from '../src/i18n';
+import { english, localizer } from '../src/i18n';
 import { createDemo } from '../src/application/demo';
-import type { State } from '../src/domain/model';
+import type { Regimen, State } from '../src/domain/model';
 import { fixture, medicineInput, mutate, now } from './fixtures';
+import { withZone } from './zones';
 
-const everything = { taken: true, home: true, days: 30 };
+const everything = { plan: true, taken: true, home: true, days: 30 };
 const daysAgo = (days: number) =>
   new Date(Date.parse(now) - days * 86_400_000).toISOString();
 
@@ -197,10 +199,357 @@ describe('medication card', () => {
     const text = medicationCardText(home, english);
     expect(text).toContain('SAMPLE DATA');
     expect(text).not.toContain('TAKEN');
+    expect(text).toContain('CURRENT PLAN');
+    const taken = medicationCard(
+      state,
+      { ...everything, plan: false },
+      english,
+      now,
+    );
+    expect(taken.plan).toBeNull();
+    expect(medicationCardText(taken, english)).not.toContain('CURRENT PLAN');
     expect(
       medicationCard(state, { ...everything, home: false }, english, now).home,
     ).toBeNull();
   });
+});
+
+const chinese = localizer('zh-CN');
+
+/** Adds a plan for a new medicine without stock. */
+function addPlan(
+  state: State,
+  name: string,
+  data: Partial<Regimen> = {},
+  medicine: Partial<typeof medicineInput> = {},
+) {
+  const added = addMedicine(state, { ...medicine, name }, []);
+  const planId = randomUUID();
+  return {
+    planId,
+    medicineId: added.medicineId,
+    state: mutate(added.state, {
+      type: 'regimen.add',
+      id: planId,
+      data: {
+        medicineId: added.medicineId,
+        amount: 1,
+        unit: 'tablet',
+        instructions: 'With water',
+        kind: 'scheduled',
+        times: ['20:00', '08:00'],
+        startOn: '2026-11-01',
+        endOn: null,
+        source: 'user',
+        episodeId: null,
+        ...data,
+      },
+    }),
+  };
+}
+function changePlan(
+  state: State,
+  planId: string,
+  data: Partial<Regimen>,
+  at = now,
+) {
+  const plan = state.regimens.find((item) => item.id === planId)!;
+  return mutate(
+    state,
+    {
+      type: 'regimen.change',
+      id: randomUUID(),
+      replaces: planId,
+      seen: plan.updatedAt,
+      started: true,
+      data: {
+        medicineId: plan.medicineId,
+        amount: plan.amount,
+        unit: plan.unit,
+        instructions: plan.instructions,
+        kind: plan.kind,
+        times: plan.times,
+        startOn: plan.startOn,
+        endOn: plan.endOn,
+        source: plan.source,
+        episodeId: plan.episodeId,
+        ...data,
+      },
+    },
+    at,
+  );
+}
+const setStatus = (state: State, id: string, status: Regimen['status']) =>
+  mutate(state, { type: 'regimen.status', id, status });
+const planCard = (state: State, at = now, i18n = english) =>
+  medicationCard(state, everything, i18n, at).plan!;
+
+describe('current plan on the medication card', () => {
+  const { state: empty } = fixture();
+
+  it('shows amount, times, instructions, dates and source', () => {
+    const { state } = addPlan(empty, 'Planned', {
+      endOn: '2026-11-30',
+      source: 'clinician',
+    });
+    const card = medicationCard(state, everything, english, now);
+    expect(card.plan).toEqual({
+      detail:
+        'As of 9 Nov 2026. What was planned, not a record of doses taken.',
+      plans: [
+        {
+          name: 'Planned',
+          genericName: 'Example generic',
+          strengths: ['Paracetamol, 500 mg per tablet'],
+          checked: true,
+          amount: '1 tablet',
+          labels: [],
+          times: '08:00, 20:00',
+          instructions: 'With water',
+          dates: 'Since 1 Nov 2026, until 30 Nov 2026',
+          source: 'Clinician provided',
+          upcoming: null,
+        },
+      ],
+    });
+    expect(medicationCardText(card, english)).toContain(
+      [
+        'CURRENT PLAN',
+        'As of 9 Nov 2026. What was planned, not a record of doses taken.',
+        'Planned (Example generic) · Paracetamol, 500 mg per tablet · 1 tablet · 08:00, 20:00',
+        'With water',
+        'Since 1 Nov 2026, until 30 Nov 2026 · Clinician provided',
+      ].join('\n'),
+    );
+  });
+
+  it('never shows a plan as taken, or a dose as planned', () => {
+    const { state: planned } = addPlan(empty, 'Only planned');
+    const { state: stocked, dose } = fixture();
+    const card = medicationCard(planned, everything, english, now);
+    expect(takenNames(card)).toEqual([]);
+    const taken = medicationCard(
+      mutate(stocked, dose()),
+      everything,
+      english,
+      now,
+    );
+    expect(takenNames(taken)).toEqual(['Example medicine']);
+    expect(taken.plan!.plans).toEqual([]);
+    expect(medicationCardText(taken, english)).toContain(
+      'No current plan recorded. The records may be incomplete.',
+    );
+    expect(medicationCardText(taken, chinese)).toContain(
+      '未记录当前计划。记录可能不完整。',
+    );
+  });
+
+  it('leaves out finished and ended plans, and keeps the last day', () => {
+    let { state, planId } = addPlan(empty, 'Completed');
+    state = setStatus(state, planId, 'completed');
+    ({ state, planId } = addPlan(state, 'Discontinued'));
+    state = setStatus(state, planId, 'discontinued');
+    ({ state } = addPlan(state, 'Ended', { endOn: '2026-11-08' }));
+    ({ state } = addPlan(state, 'Last day', { endOn: '2026-11-09' }));
+    expect(planCard(state).plans.map((plan) => plan.name)).toEqual([
+      'Last day',
+    ]);
+  });
+
+  it('labels paused plans and plans that have not started, after those in use', () => {
+    let { state, planId } = addPlan(empty, 'A paused');
+    state = setStatus(state, planId, 'paused');
+    ({ state } = addPlan(state, 'A later', {
+      startOn: '2026-11-20',
+      endOn: '2026-11-30',
+    }));
+    ({ state } = addPlan(state, 'Z in use'));
+    ({ state } = addPlan(state, 'B in use', { kind: 'as-needed', times: [] }));
+    expect(
+      planCard(state).plans.map(({ name, labels, times, dates }) => ({
+        name,
+        labels,
+        times,
+        dates,
+      })),
+    ).toEqual([
+      {
+        name: 'B in use',
+        labels: [],
+        times: 'As needed',
+        dates: 'Since 1 Nov 2026',
+      },
+      {
+        name: 'Z in use',
+        labels: [],
+        times: '08:00, 20:00',
+        dates: 'Since 1 Nov 2026',
+      },
+      {
+        name: 'A paused',
+        labels: ['Paused'],
+        times: '08:00, 20:00',
+        dates: 'Since 1 Nov 2026',
+      },
+      {
+        name: 'A later',
+        labels: ['Starts 20 Nov 2026'],
+        times: '08:00, 20:00',
+        dates: 'Until 30 Nov 2026',
+      },
+    ]);
+    const text = medicationCardText(
+      medicationCard(state, everything, chinese, now),
+      chinese,
+    );
+    expect(text).toContain('当前计划\n截至2026年11月9日的用药计划');
+    expect(text).toContain('1 片 · 08:00、20:00 · 已暂停');
+    expect(text).toContain('1 片 · 08:00、20:00 · 2026年11月20日开始');
+  });
+
+  it('announces a planned change without showing the day before it as an end', () => {
+    const { state: initial, planId } = addPlan(empty, 'Changing');
+    const state = changePlan(initial, planId, {
+      amount: 2,
+      times: ['09:00'],
+      instructions: 'After food',
+      source: 'clinician',
+      startOn: '2026-11-20',
+      endOn: '2026-12-01',
+    });
+    const [plan, ...others] = planCard(state).plans;
+    expect(others).toEqual([]);
+    expect(plan).toMatchObject({
+      amount: '1 tablet',
+      dates: 'Since 1 Nov 2026',
+      upcoming: {
+        plan: 'From 20 Nov 2026: 2 tablets, 09:00',
+        details: ['After food', 'Until 1 Dec 2026', 'Clinician provided'],
+      },
+    });
+    const text = medicationCardText(
+      medicationCard(state, everything, chinese, now),
+      chinese,
+    );
+    expect(text).toContain('自2026年11月1日起 · 本人填写');
+    expect(text).toContain(
+      '2026年11月20日起：2 片，09:00\nAfter food\n2026年12月1日结束\n医生提供',
+    );
+    expect(text).not.toContain('11月19日');
+  });
+
+  it('shows the end of a plan that ends before its change starts', () => {
+    const { state: initial, planId } = addPlan(empty, 'With a gap', {
+      endOn: '2026-11-12',
+    });
+    const state = changePlan(initial, planId, {
+      kind: 'as-needed',
+      times: [],
+      startOn: '2026-11-20',
+      endOn: null,
+    });
+    expect(planCard(state).plans).toMatchObject([
+      {
+        dates: 'Since 1 Nov 2026, until 12 Nov 2026',
+        upcoming: {
+          plan: 'From 20 Nov 2026: 1 tablet, as needed',
+          details: [],
+        },
+      },
+    ]);
+    expect(planCard(state, '2026-11-15T12:00:00.000Z').plans).toMatchObject([
+      { labels: ['Starts 20 Nov 2026'], times: 'As needed', upcoming: null },
+    ]);
+  });
+
+  it('explains an unverified strength, also one that a change brings', () => {
+    const { state: unchecked } = addPlan(
+      empty,
+      'Unchecked',
+      {},
+      { labelChecked: false },
+    );
+    const onlyPlan = { ...everything, taken: false, home: false };
+    const card = medicationCard(unchecked, onlyPlan, english, now);
+    expect(hasUnverified(card)).toBe(true);
+    expect(medicationCardText(card, english)).toContain('Unverified:');
+
+    const { state: checked, planId, medicineId } = addPlan(empty, 'New pack');
+    expect(hasUnverified(medicationCard(checked, onlyPlan, english, now))).toBe(
+      false,
+    );
+    // The strength of the new label, or the old one that is no longer checked.
+    for (const amount of [250, 500]) {
+      const state = changePlan(
+        mutate(checked, {
+          type: 'medicine.save',
+          id: medicineId,
+          data: {
+            ...medicineInput,
+            name: 'New pack',
+            ingredients: [{ name: 'Paracetamol', amount, unit: 'mg', per: 1 }],
+            labelChecked: false,
+          },
+        }),
+        planId,
+        { amount: 2, startOn: '2026-11-20' },
+      );
+      const changed = medicationCard(state, onlyPlan, english, now);
+      expect(changed.plan!.plans).toMatchObject([
+        {
+          strengths: ['Paracetamol, 500 mg per tablet'],
+          upcoming: {
+            details: [`Paracetamol, ${amount} mg per tablet (unverified)`],
+          },
+        },
+      ]);
+      expect(hasUnverified(changed)).toBe(true);
+    }
+  });
+
+  describe.each(['Asia/Singapore', 'America/Los_Angeles'])(
+    'when a change starts tomorrow in %s',
+    (zone) => {
+      withZone(zone);
+
+      it('follows the date of the person', () => {
+        const { state: initial, planId } = addPlan(empty, 'Changing');
+        const noon = new Date(2026, 10, 9, 12).toISOString();
+        const state = changePlan(
+          initial,
+          planId,
+          { amount: 2, startOn: '2026-11-10' },
+          noon,
+        );
+        expect(
+          planCard(state, new Date(2026, 10, 9, 23, 59).toISOString()),
+        ).toMatchObject({
+          detail: expect.stringContaining('As of 9 Nov 2026.'),
+          plans: [
+            {
+              amount: '1 tablet',
+              dates: 'Since 1 Nov 2026',
+              upcoming: {
+                plan: 'From 10 Nov 2026: 2 tablets, 08:00, 20:00',
+              },
+            },
+          ],
+        });
+        expect(
+          planCard(state, new Date(2026, 10, 10, 0, 0).toISOString()),
+        ).toMatchObject({
+          detail: expect.stringContaining('As of 10 Nov 2026.'),
+          plans: [
+            {
+              amount: '2 tablets',
+              dates: 'Since 10 Nov 2026, plan started 1 Nov 2026',
+              upcoming: null,
+            },
+          ],
+        });
+      });
+    },
+  );
 });
 
 describe('image PDF', () => {

@@ -7,6 +7,7 @@ import {
   healthTimeline,
   inventoryAlerts,
   medicationContext,
+  plannedChangeNotes,
   recentDoses,
   searchMedicines,
 } from '../../src/application/queries';
@@ -80,6 +81,8 @@ export function createMcpServer(
       args: z.infer<z.ZodObject<I>>,
       today: () => string,
     ) => unknown,
+    /** Facts about the returned records that their fields cannot show. */
+    notes: (state: State, today: () => string) => string[] = () => [],
   ) {
     const outputSchema = z.object({
       snapshotAt: timestampSchema,
@@ -101,14 +104,19 @@ export function createMcpServer(
           const limits = options?.live
             ? 'Live connected records may be incomplete. Local-only phone records are not included. No output establishes medicine safety.'
             : safety;
+          const today = () => {
+            if (!day) throw new Error(`${name} takes no time zone.`);
+            return day.today;
+          };
           const result = outputSchema.parse({
             snapshotAt: context.snapshotAt,
             readOnly: true,
-            data: query(context.state, args as z.infer<z.ZodObject<I>>, () => {
-              if (!day) throw new Error(`${name} takes no time zone.`);
-              return day.today;
-            }),
-            limitations: day ? `${day.note} ${limits}` : limits,
+            data: query(context.state, args as z.infer<z.ZodObject<I>>, today),
+            limitations: [
+              ...(day ? [day.note] : []),
+              ...notes(context.state, today),
+              limits,
+            ].join(' '),
           });
           return {
             structuredContent: result,
@@ -150,11 +158,12 @@ export function createMcpServer(
   );
   register(
     'get_active_medications',
-    'Read active plans as of today. Instructions are not confirmed dose events.',
+    'Read active plans as of today. Instructions are not confirmed dose events. A changed plan has a new ID, and earlier versions are not returned. limitations names a recorded change that starts later.',
     ['medication:read'],
     dayInput,
     z.array(regimenSchema),
     (state, _args, today) => activeMedications(state, today()),
+    (state, today) => plannedChangeNotes(state, english, today()),
   );
   register(
     'get_recent_doses',

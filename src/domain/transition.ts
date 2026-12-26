@@ -6,13 +6,17 @@ import {
 } from './commands';
 import type { ErrorKey } from '../i18n';
 import { validateState } from './invariants';
+import { lastUpdate, planLinks, plannedEnd } from './plan-links';
 import {
+  dayBefore,
+  earliestDate,
   idSchema,
   latestDate,
   roundQuantity,
   snapshot,
   timestampSchema,
   type Dose,
+  type Regimen,
   type State,
 } from './model';
 
@@ -120,10 +124,174 @@ function recordDose(
   });
 }
 
+const finished = (plan: Regimen) =>
+  ['completed', 'discontinued'].includes(plan.status);
+
+/** The plan to update, unless it changed after the person saw it. */
+function openPlan(state: State, id: string, seen?: string): Regimen {
+  const plan = find(state.regimens, id, 'error.planGone');
+  if (seen !== undefined && lastUpdate(state, plan) !== seen)
+    throw new DomainError('error.planChanged');
+  if (finished(plan)) throw new DomainError('error.planFinished');
+  return plan;
+}
+
+function nextVersion(state: State, plan: Regimen): Regimen | undefined {
+  const next = planLinks(state).next.get(plan.id);
+  return next ? find(state.regimens, next, 'error.planGone') : undefined;
+}
+
+/** Whether a version that applied comes before this one. */
+function followsVersion(state: State, plan: Regimen): boolean {
+  const { previous, unused } = planLinks(state);
+  let id = previous.get(plan.id);
+  while (id && unused.has(id)) id = previous.get(id);
+  return id !== undefined;
+}
+
+/** Takes back a planned change, which must not have started, and gives the plan its own end date. */
+function dropPlannedChange(state: State, plan: Regimen, now: string) {
+  const next = nextVersion(state, plan);
+  if (!next) return;
+  if (next.startOn <= earliestDate(now) || nextVersion(state, next))
+    throw new DomainError('error.planChanged');
+  plan.endOn = plannedEnd(state, plan);
+  if (finished(next)) return;
+  next.status = 'discontinued';
+  next.updatedAt = now;
+}
+
+/**
+ * A decision covers every version that can still apply somewhere, so a stopped plan does not
+ * come back with a planned change or in another time zone.
+ */
+function setPlanStatus(
+  state: State,
+  command: Extract<Command, { type: 'regimen.status' }>,
+  now: string,
+  operationId: string,
+) {
+  const { status, seen } = command;
+  const plan = openPlan(state, command.id, seen);
+  if (status === 'active') availableMedicine(state, plan.medicineId);
+  const { previous, next } = planLinks(state);
+  const linked = (id: string | undefined) =>
+    state.regimens.find((item) => item.id === id);
+  const earlier: Regimen[] = [];
+  for (
+    let version = linked(previous.get(plan.id)), after = plan;
+    version && next.get(version.id) === after.id;
+    after = version, version = linked(previous.get(version.id))
+  )
+    if (
+      !finished(version) &&
+      version.endOn &&
+      version.endOn >= earliestDate(now)
+    )
+      earlier.push(version);
+  const later: Regimen[] = [];
+  for (
+    let version = linked(next.get(plan.id));
+    version;
+    version = linked(next.get(version.id))
+  )
+    if (version.startOn > earliestDate(now)) later.push(version);
+    // A form that stayed open until the change had started is about the version before it.
+    else if (seen !== undefined && !finished(version))
+      throw new DomainError('error.planChanged');
+  // An earlier release shows each version as a plan of its own. While only a part of the world
+  // has the date of the change, it cannot say which of them the person means.
+  const edge = [...(earlier.length ? [plan] : []), ...later].some(
+    (version) => version.startOn <= latestDate(now),
+  );
+  if (seen === undefined && edge) throw new DomainError('error.planReload');
+  const set = (version: Regimen, value: Regimen['status']) => {
+    if (finished(version)) return;
+    version.status = value;
+    version.updatedAt = now;
+  };
+  const cancelChange = (version: Regimen) => {
+    version.endOn = plannedEnd(state, version);
+    version.updatedAt = now;
+    state.audit.push({
+      id: operationId,
+      at: now,
+      action: 'regimen.keep',
+      entityId: version.id,
+    });
+  };
+  const finishes = status === 'completed' || status === 'discontinued';
+  if (earlier[0] && plan.startOn > latestDate(now)) {
+    // This is only the planned change. The plan itself goes on.
+    [plan, ...later].forEach((version) =>
+      set(version, finishes ? 'discontinued' : status),
+    );
+    if (finishes) cancelChange(earlier[0]);
+    return;
+  }
+  [...earlier, plan].forEach((version) => set(version, status));
+  later.forEach((version) => set(version, finishes ? 'discontinued' : status));
+  if (finishes && later.length) cancelChange(plan);
+}
+
+/**
+ * Only dates to come change: the earlier version keeps its amount, times and instructions, and
+ * every dose stays with the version that it was recorded for.
+ */
+function changePlan(
+  state: State,
+  command: Extract<Command, { type: 'regimen.change' }>,
+  now: string,
+  operationId: string,
+) {
+  const { data, started } = command;
+  const plan = openPlan(state, command.replaces, command.seen);
+  if (data.medicineId !== plan.medicineId)
+    throw new DomainError('error.planOtherMedicine');
+  const medicine = availableMedicine(state, plan.medicineId);
+  if (medicine.unit !== data.unit)
+    throw new DomainError('error.planUnitMismatch');
+  checkEpisode(state, data.episodeId);
+  if (data.startOn < earliestDate(now))
+    throw new DomainError('error.changeInPast');
+  // No device can have a date outside these limits.
+  if (
+    started ? plan.startOn > latestDate(now) : plan.startOn <= earliestDate(now)
+  )
+    throw new DomainError('error.planChanged');
+  dropPlannedChange(state, plan, now);
+  const end = plan.endOn;
+  const lastDay = dayBefore(data.startOn);
+  const used = started && plan.startOn <= lastDay;
+  // The earlier version ends the day before this one, so another start leaves a gap or an overlap.
+  if (!used && data.startOn !== plan.startOn && followsVersion(state, plan))
+    throw new DomainError('error.planChanged');
+  state.regimens.push({
+    ...data,
+    amount: exactAmount(data.amount),
+    id: command.id,
+    medicine: snapshot(medicine),
+    status: plan.status,
+    createdAt: now,
+    updatedAt: now,
+  });
+  state.audit.push({
+    id: operationId,
+    at: now,
+    action: used ? 'regimen.replace' : 'regimen.withdraw',
+    entityId: plan.id,
+    ...(end && { reason: end }),
+  });
+  if (!used) plan.status = 'discontinued';
+  else if (!end || end > lastDay) plan.endOn = lastDay;
+  plan.updatedAt = now;
+}
+
 function apply(
   state: State,
   command: Command,
   now: string,
+  operationId: string,
   previous?: Command,
 ) {
   switch (command.type) {
@@ -153,7 +321,9 @@ function apply(
         state.regimens.some(
           (plan) =>
             plan.medicineId === medicine.id &&
-            ['active', 'paused'].includes(plan.status),
+            !finished(plan) &&
+            // An earlier version that has ended has nothing left to finish.
+            !(nextVersion(state, plan) && plan.endOn! < latestDate(now)),
         )
       )
         throw new DomainError('error.finishPlansFirst');
@@ -208,13 +378,16 @@ function apply(
       });
       return;
     }
-    case 'regimen.status': {
-      const plan = find(state.regimens, command.id, 'error.planGone');
-      if (['completed', 'discontinued'].includes(plan.status))
-        throw new DomainError('error.planFinished');
-      if (command.status === 'active')
-        availableMedicine(state, plan.medicineId);
-      plan.status = command.status;
+    case 'regimen.status':
+      setPlanStatus(state, command, now, operationId);
+      return;
+    case 'regimen.change':
+      changePlan(state, command, now, operationId);
+      return;
+    case 'regimen.keep': {
+      const plan = openPlan(state, command.id, command.seen);
+      if (!nextVersion(state, plan)) throw new DomainError('error.planChanged');
+      dropPlannedChange(state, plan, now);
       plan.updatedAt = now;
       return;
     }
@@ -306,7 +479,7 @@ export function transition(
       command.type === 'batch.adjust'
         ? find(state.batches, command.id, 'error.batchGone').quantity
         : undefined;
-    apply(state, command, now, previous);
+    apply(state, command, now, mutation.operationId, previous);
     previous = command;
     state.audit.push({
       id: mutation.operationId,

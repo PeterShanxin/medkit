@@ -468,12 +468,19 @@ export function FormDialog({
   onSubmit,
   submitLabel,
   destructive = false,
+  onBack,
 }: React.PropsWithChildren<{
   title: string;
   onClose(): void;
-  onSubmit(edit: RecordEdit): Promise<void>;
+  /**
+   * A form with several steps stays open when a step answers `next`. `retry` sends the same
+   * answers again, after nobody knew whether they were saved.
+   */
+  onSubmit(edit: RecordEdit, retry: boolean): Promise<void | 'next'>;
   submitLabel?: string;
   destructive?: boolean;
+  /** Goes to the step before this one, instead of closing the form. */
+  onBack?(): void;
 }>) {
   const t = useTheme();
   const { tr, say } = useI18n();
@@ -493,25 +500,36 @@ export function FormDialog({
   const full = tight || !!area;
   // The last attempt, while nobody knows whether it was saved. Only the same one is safe to
   // send again, so the answers stay as they are.
-  const [unknown, setUnknown] = useState<(() => Promise<void>) | null>(null);
+  const [unknown, setUnknown] = useState<typeof onSubmit | null>(null);
   const clearError = useCallback(() => setError(null), []);
   const locked = saving || !!unknown;
   useEffect(() => {
     if (Platform.OS === 'web')
       (fields.current as unknown as HTMLElement).inert = locked;
   }, [locked]);
+  // Another step starts at its top, without the error of the last one.
+  const step = !!onBack;
+  const [shownStep, setShownStep] = useState(step);
+  useEffect(() => {
+    // The next button takes the place of the last one. A double tap must not press both.
+    const timer = setTimeout(() => setShownStep(step), 500);
+    return () => clearTimeout(timer);
+  }, [step]);
+  useEffect(() => {
+    content.current?.scrollTo({ y: 0, animated: false });
+    setError(null);
+  }, [step]);
   // Without room for a second fixed part, the error is the first thing in the form.
   useEffect(() => {
     if (error && tight) content.current?.scrollTo({ y: 0, animated: false });
   }, [error, tight]);
   const submit = async () => {
-    if (saving || busy) return;
+    if (saving || busy || shownStep !== step) return;
     setSaving(true);
     setError(null);
-    const attempt = unknown ?? (() => onSubmit(edit));
+    const attempt = unknown ?? onSubmit;
     try {
-      await attempt();
-      onClose();
+      if ((await attempt(edit, !!unknown)) !== 'next') onClose();
     } catch (cause) {
       const problem = formErrorMessage(cause, 'error.notSaved');
       setUnknown(() =>
@@ -636,12 +654,14 @@ export function FormDialog({
               gap: 10,
             }}
           >
-            {!tight && (
+            {(!tight || onBack) && (
               <Button
-                label={tr('common.cancel')}
+                label={onBack ? tr('common.back') : tr('common.cancel')}
                 kind="quiet"
-                disabled={saving}
-                onPress={onClose}
+                disabled={
+                  saving || shownStep !== step || (!!onBack && !!unknown)
+                }
+                onPress={onBack ?? onClose}
               />
             )}
             <Button
@@ -651,7 +671,7 @@ export function FormDialog({
                   : (submitLabel ?? tr('common.save'))
               }
               kind={destructive ? 'danger' : 'primary'}
-              disabled={saving || busy}
+              disabled={saving || busy || shownStep !== step}
               onPress={() => void submit()}
             />
           </View>

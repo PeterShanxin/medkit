@@ -1,5 +1,6 @@
 import { type Localizer } from '../i18n';
 import { localDate, type MedicineSnapshot, type State } from '../domain/model';
+import { listPlans } from './plans';
 import { inventoryAlerts, medicineStock } from './queries';
 
 export interface Finding {
@@ -134,16 +135,19 @@ export function assessRecords(
       detail: tr('advisor.contextMissingDetail'),
       medicineIds: [],
     });
-  for (const plan of state.regimens.filter(
-    (item) => item.status === 'active',
-  )) {
+  // An earlier version of a changed plan keeps the formulation of its time.
+  for (const { current, upcoming } of listPlans(state, localDate(now))) {
     const medicine = state.medicines.find(
-      (item) => item.id === plan.medicineId,
+      (item) => item.id === current.medicineId,
     );
     if (
       medicine &&
-      JSON.stringify(plan.medicine.ingredients) !==
-        JSON.stringify(medicine.ingredients)
+      [current, upcoming].some(
+        (plan) =>
+          plan?.status === 'active' &&
+          JSON.stringify(plan.medicine.ingredients) !==
+            JSON.stringify(medicine.ingredients),
+      )
     )
       findings.push({
         code: 'changed-plan-formulation',

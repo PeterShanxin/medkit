@@ -123,3 +123,14 @@ Executed on 2026-12-24 with synthetic records only.
 ![A form with the keyboard open, the message after a dose, and the correction form, before and after](screenshots/phone-before-after.png)
 
 Playwright's WebKit is not Safari on an iPhone. The keyboard, the date picker, the share sheet, Dynamic Type, VoiceOver, and the storage of an app on the Home Screen need an iPhone.
+
+## Changing a plan
+
+Executed on 2026-12-26 with synthetic records only.
+
+- Random sequences of changes, cancellations, pauses, doses, flights between time zones, stale tabs and restored backups are compared with a paper calendar that holds one plan for each day. 3,000 sequences agreed; every run of the test suite repeats a part of them.
+- Browser tests cover a change from today and from a later date, a cancelled change, two tabs, midnight between two attempts, a lost connection and a lost response, a restored backup, and the card. CI runs the journeys of a plan in Chromium, WebKit and Firefox.
+- The previous release reads the exports of this one: every version of a plan is a plan of its own there.
+- Six simulated users who had not seen the feature changed, planned, cancelled and stopped plans on a phone-sized screen, and read the card. All tasks ended with the right plan, and nobody took the plan on the card for doses taken.
+
+![Plans and the medication card, before and after](screenshots/plan-change-before-after.png)

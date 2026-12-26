@@ -178,6 +178,7 @@ test('host invites isolated users from the app and revokes access without sharin
   } finally {
     await aliceContext.close();
     await bobContext.close();
+    listener.closeAllConnections();
     await new Promise<void>((resolve) => listener.close(() => resolve()));
     db.close();
   }

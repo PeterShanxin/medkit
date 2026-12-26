@@ -319,6 +319,17 @@ export function latestDate(at: string): string {
   return new Date(Date.parse(at) + 14 * 60 * 60_000).toISOString().slice(0, 10);
 }
 
+/** The earliest date that is still today somewhere: some islands are 12 hours behind UTC. */
+export function earliestDate(at: string): string {
+  return new Date(Date.parse(at) - 12 * 60 * 60_000).toISOString().slice(0, 10);
+}
+
+export function dayBefore(date: string): string {
+  return new Date(Date.parse(date) - 24 * 60 * 60_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
 export function roundQuantity(value: number): number {
   // Adding 0 turns -0 into 0.
   return Math.round(value * 1000) / 1000 + 0;

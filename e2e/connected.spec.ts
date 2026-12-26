@@ -228,7 +228,9 @@ test('connected medicine record, human review, reload, offline cache and revocat
   } finally {
     await context.setOffline(false);
     await client.close();
+    listener.closeAllConnections();
     await new Promise<void>((resolve) => listener.close(() => resolve()));
+    callbackServer.closeAllConnections();
     await new Promise<void>((resolve) => callbackServer.close(() => resolve()));
     db.close();
   }
@@ -349,6 +351,7 @@ test.describe(() => {
         (await db.records(account.subject)).state.medicines[0]!.genericName,
       ).toBe('Corrected on another device');
     } finally {
+      listener.closeAllConnections();
       await new Promise<void>((resolve) => listener.close(() => resolve()));
       db.close();
     }

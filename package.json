@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit && tsc -p integrations/cloudflare/tsconfig.json",
     "test": "vitest run",
     "test:e2e": "playwright test --project=desktop --project=mobile",
-    "test:e2e:browsers": "playwright test --project=iphone --project=firefox journeys offline phone",
+    "test:e2e:browsers": "playwright test --project=iphone --project=firefox journeys offline phone plans.spec",
     "build:web": "expo export --platform web && node scripts/offline.mjs",
     "preview": "node scripts/serve.mjs",
     "format": "prettier --write .",

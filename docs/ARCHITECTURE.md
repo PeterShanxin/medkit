@@ -10,9 +10,21 @@ Quantities use the medicine's explicit stock unit and at most three decimal plac
 
 Symptoms are observations, not diagnoses. Consultation records distinguish user-reported from clinician-confirmed diagnoses; these labels remain user-maintained. Recovery does not automatically stop a medication plan. A recurrence starts a new episode.
 
+## Changing a plan
+
+A change never edits what already applied. `regimen.change` adds a new version of the plan from its start date, and the earlier version ends the day before. The earlier version keeps its amount, times, instructions and medicine snapshot, and each dose keeps the version that it was recorded for. A version that was replaced on its first day, or before it started, is marked discontinued.
+
+Two audit entries of one operation link the versions: `regimen.replace` or `regimen.withdraw` for the earlier one, with its former end date as the reason, and `regimen.change` for the new one. `src/domain/plan-links.ts` reads the links, and `src/application/plans.ts` joins the versions into the plan that a person sees. The record schema has no new field, so schema version 1, older backups, an earlier release, and a rollback keep working. An earlier release shows each version as a plan of its own.
+
+A change starts today or later. The device decides which date is today; the domain refuses only a date that has ended everywhere on Earth. Until a change starts, `regimen.keep` cancels it and the plan gets its own end date back. Pausing or resuming covers the planned change, and finishing a plan cancels it.
+
+A command names in `seen` when any version of the plan was last updated. A form that is out of date is refused, so two tabs cannot overwrite each other. A change is one command in one transaction, so an interrupted save leaves either the old plan or the complete new one.
+
+Assistants cannot write plans. When a plan has a change that starts later, `limitations` in the MCP answers names its date, amount and times, because the end date of the version of today would read as the end of the plan.
+
 ## Medication card
 
-`src/application/medication-card.ts` selects what the clinic card shows. Only a dose recorded as taken and not corrected appears under Taken; stock appears only under At home. Archived medicines and empty stock are left out. Missing strength, expiry, or quantity and unchecked labels are named on the card. Allergies, episodes, and notes are not included.
+`src/application/medication-card.ts` selects what the clinic card shows. Only a dose recorded as taken and not corrected appears under Taken; stock appears only under At home; plans appear only under Current plan, which says that they are not a record of doses. A paused plan, a plan that has not started, and a planned change are labeled. Archived medicines and empty stock are left out. Missing strength, expiry, or quantity and unchecked labels are named on the card. Allergies, episodes, and notes are not included.
 
 On the Web, the card is drawn on a canvas and each page is stored as an image in the PDF. Device fonts supply Chinese characters, so no large font is bundled and the preview is the exported page. Text in the PDF cannot be selected. Drawing and saving happen on the device and work offline. Native builds have no canvas and share the same content as text.
 

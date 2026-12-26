@@ -3,12 +3,15 @@ import {
   localDate,
   type Dose,
   type MedicineSnapshot,
+  type Regimen,
   type State,
   type Unit,
 } from '../domain/model';
+import { isFinished, listPlans, planEnd, planTimes } from './plans';
 import { medicineStock } from './queries';
 
 export interface CardOptions {
+  plan: boolean;
   taken: boolean;
   home: boolean;
   days: number;
@@ -21,6 +24,21 @@ export interface CardMedicine {
   checked: boolean;
   amount: string;
 }
+/** What was planned. Nothing here says that a dose was taken. */
+export interface CardPlan extends CardMedicine {
+  /** Why the plan does not apply today: paused, or not started. */
+  labels: string[];
+  times: string;
+  instructions: string;
+  dates: string;
+  source: string;
+  upcoming: {
+    plan: string;
+    /** What differs from the plan above it, and the end date. */
+    details: string[];
+    checked: boolean;
+  } | null;
+}
 export interface CardDose extends CardMedicine {
   time: string;
 }
@@ -30,6 +48,7 @@ export interface CardStock extends CardMedicine {
 export interface MedicationCard {
   sample: boolean;
   madeOn: string;
+  plan: { detail: string; plans: CardPlan[] } | null;
   taken: {
     period: string;
     days: { date: string; doses: CardDose[] }[];
@@ -104,6 +123,118 @@ function describe(
     strengths: strengthLabels(medicine, i18n),
     checked: medicine.labelChecked,
     amount,
+  };
+}
+
+function strengthLine(medicine: CardMedicine, { tr }: Localizer): string {
+  const strengths = medicine.strengths.join(tr('card.strengthSeparator'));
+  return medicine.checked
+    ? strengths
+    : tr('card.unverifiedInline', { strengths });
+}
+
+function describePlan(version: Regimen, i18n: Localizer) {
+  return {
+    ...describe(
+      version.medicine,
+      amountLabel(version.amount, version.unit, i18n),
+      i18n,
+    ),
+    times: planTimes(version, i18n),
+    instructions: version.instructions,
+    source: i18n.tr(`plans.source_${version.source}`),
+  };
+}
+
+function plannedChange(
+  current: Regimen,
+  next: Regimen,
+  i18n: Localizer,
+): NonNullable<CardPlan['upcoming']> {
+  const { tr } = i18n;
+  const before = describePlan(current, i18n);
+  const after = describePlan(next, i18n);
+  const sameStrength =
+    before.strengths.join('\n') === after.strengths.join('\n');
+  // The current plan already says that its own strength is unverified.
+  const sameLabel = sameStrength && (after.checked || !before.checked);
+  const from = {
+    date: cardDate(next.startOn, i18n),
+    amount: after.amount,
+  };
+  return {
+    plan:
+      next.kind === 'as-needed'
+        ? tr('card.planFromAsNeeded', from)
+        : tr('card.planFrom', { ...from, times: after.times }),
+    details: [
+      ...(sameLabel ? [] : [strengthLine(after, i18n)]),
+      ...(before.instructions === after.instructions
+        ? []
+        : [after.instructions]),
+      ...(next.endOn
+        ? [tr('card.planEnds', { date: cardDate(next.endOn, i18n) })]
+        : []),
+      ...(before.source === after.source ? [] : [after.source]),
+      ...(current.status !== 'paused' && next.status === 'paused'
+        ? [tr('card.planPaused')]
+        : []),
+    ],
+    checked: sameLabel || after.checked,
+  };
+}
+
+function planSection(
+  state: State,
+  now: string,
+  i18n: Localizer,
+): NonNullable<MedicationCard['plan']> {
+  const { tr } = i18n;
+  const today = localDate(now);
+  const plans = listPlans(state, today)
+    .flatMap(({ current, upcoming, since }) => {
+      if (!isFinished(current) && !(current.endOn && current.endOn < today))
+        return [{ version: current, upcoming, since }];
+      // The plan ended, and its change starts later: until then only the change is ahead.
+      return upcoming
+        ? [{ version: upcoming, upcoming: null, since: upcoming.startOn }]
+        : [];
+    })
+    .map(({ version, upcoming, since }) => {
+      const started = version.startOn <= today;
+      const paused = version.status === 'paused';
+      const date = (value: string) => ({ date: cardDate(value, i18n) });
+      const end = planEnd({ current: version, upcoming });
+      return {
+        order: started ? Number(paused) : 2,
+        plan: {
+          ...describePlan(version, i18n),
+          labels: [
+            ...(paused ? [tr('card.planPaused')] : []),
+            ...(started ? [] : [tr('card.planStarts', date(since))]),
+          ],
+          dates: [
+            ...(started ? [tr('card.planSince', date(version.startOn))] : []),
+            ...(end
+              ? [tr(started ? 'card.planUntil' : 'card.planEnds', date(end))]
+              : []),
+            ...(started && version.startOn !== since
+              ? [tr('card.planBegan', date(since))]
+              : []),
+          ].join(tr('card.planSeparator')),
+          upcoming: upcoming && plannedChange(version, upcoming, i18n),
+        },
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.order - b.order ||
+        a.plan.name.localeCompare(b.plan.name, cardLocales[i18n.language]),
+    )
+    .map(({ plan }) => plan);
+  return {
+    detail: tr('card.planDetail', { date: cardDate(now, i18n) }),
+    plans,
   };
 }
 
@@ -203,6 +334,7 @@ export function medicationCard(
       date: cardDate(now, i18n),
       time: cardTime(now, i18n),
     }),
+    plan: options.plan ? planSection(state, now, i18n) : null,
     taken: options.taken ? takenSection(state, options.days, now, i18n) : null,
     home: options.home ? homeSection(state, now, i18n) : null,
   };
@@ -210,6 +342,9 @@ export function medicationCard(
 
 export function hasUnverified(card: MedicationCard): boolean {
   return [
+    ...(card.plan?.plans.flatMap((plan) =>
+      plan.upcoming ? [plan, plan.upcoming] : [plan],
+    ) ?? []),
     ...(card.taken?.days.flatMap((day) => day.doses) ?? []),
     ...(card.home ?? []),
   ].some((medicine) => !medicine.checked);
@@ -218,22 +353,21 @@ export function hasUnverified(card: MedicationCard): boolean {
 /** The same content as the drawn card, for screen readers and native sharing. */
 export function medicationCardText(
   card: MedicationCard,
-  { tr }: Localizer,
+  i18n: Localizer,
 ): string {
-  const line = (item: CardMedicine, extra: string[]) => {
-    const strengths = item.strengths.join(tr('card.strengthSeparator'));
-    return [
+  const { tr } = i18n;
+  const line = (item: CardMedicine, extra: string[]) =>
+    [
       item.genericName
         ? tr('card.nameWithGeneric', {
             name: item.name,
             genericName: item.genericName,
           })
         : item.name,
-      item.checked ? strengths : tr('card.unverifiedInline', { strengths }),
+      strengthLine(item, i18n),
       item.amount,
       ...extra,
     ].join(' · ');
-  };
   const lines = [
     tr('card.title') +
       (card.sample ? ` - ${tr('card.sample').toUpperCase()}` : ''),
@@ -241,6 +375,22 @@ export function medicationCardText(
     tr('card.source'),
   ];
   if (hasUnverified(card)) lines.push(tr('card.unverifiedDetail'));
+  if (card.plan) {
+    lines.push('', tr('card.plan').toUpperCase(), card.plan.detail);
+    // Several lines belong to one plan, so an empty line separates two plans.
+    card.plan.plans.forEach((plan, index) =>
+      lines.push(
+        ...(index ? [''] : []),
+        line(plan, [plan.times, ...plan.labels]),
+        plan.instructions,
+        [plan.dates, plan.source].filter(Boolean).join(' · '),
+        ...(plan.upcoming
+          ? [plan.upcoming.plan, ...plan.upcoming.details]
+          : []),
+      ),
+    );
+    if (!card.plan.plans.length) lines.push(tr('card.noPlans'));
+  }
   if (card.taken) {
     lines.push('', tr('card.taken').toUpperCase(), card.taken.period);
     for (const day of card.taken.days)

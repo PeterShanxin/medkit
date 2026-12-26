@@ -19,6 +19,13 @@ export const records: Messages = {
   stockReturned: '库存已退回',
   stockUnchanged: '库存未变',
   planRecorded: '已记录计划',
+  planFinished_completed: '计划已完成',
+  planFinished_discontinued: '计划已停用',
+  planChanged: '计划从 {date}起更改',
+  planChangeCancelled: '这次更改已取消',
+  planChangeReplaced: '已由后来的更改取代',
+  plannedChange:
+    '计划 {plan} 已记录一次更改，从 {date} 起：{amount}，{times}。',
   expiredOn: '有效期至 {date}，已过期',
   expiryNotRecorded: '未记录有效期',
   remaining: '剩余 {quantity}',

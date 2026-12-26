@@ -13,6 +13,7 @@ import {
   firstRecord,
   stockEdited,
 } from '../../application/corrections';
+import { canLink, planBrief, versionOn } from '../../application/plans';
 import {
   Button,
   Choice,
@@ -154,7 +155,7 @@ function DoseFields({
         keyboard="decimal-pad"
         placeholder={tr('forms.amountPlaceholder')}
       />
-      {plan?.kind === 'scheduled' && (
+      {(plan?.kind === 'scheduled' || draft.outcome !== 'taken') && (
         <Choice
           label={tr('forms.doseOutcome')}
           value={draft.outcome}
@@ -295,7 +296,8 @@ export function DoseForm({
   plan?: Regimen;
   onClose(): void;
 }) {
-  const { tr } = useI18n();
+  const i18n = useI18n();
+  const { tr } = i18n;
   const { state, run } = useRecords();
   const { showDose } = useSaved();
   const [opened] = useState(() => new Date());
@@ -317,26 +319,56 @@ export function DoseForm({
       notes: '',
     };
   });
-  const change: Change = (next) =>
-    setDraft((current) => ({ ...current, ...next }));
+  // After midnight, a person can record a dose of the day before a change.
+  const [version, setVersion] = useState(plan);
+  const [amountTyped, setAmountTyped] = useState(false);
+  const change: Change = (next) => {
+    if (next.amount !== undefined) setAmountTyped(true);
+    // A half-typed date says nothing about the day.
+    const time = next.at !== undefined && plan && tryDateTime(next.at);
+    const planned = time
+      ? (versionOn(state!, plan.id, localDate(time)) ?? plan)
+      : version;
+    setVersion(planned);
+    setDraft((current) => ({
+      ...current,
+      ...(planned &&
+        planned.id !== version?.id &&
+        !amountTyped && { amount: planned.amount.toString() }),
+      ...next,
+    }));
+  };
   return (
     <FormDialog
       title={tr('common.recordDose')}
       submitLabel={tr(`forms.submit_${draft.outcome}`)}
       onClose={onClose}
       onSubmit={async (edit) => {
-        await run([recordCommand(state!, draft, { id, plan })], edit);
+        await run(
+          [
+            recordCommand(state!, draft, {
+              id,
+              plan: version && canLink(state!, version) ? version : plan,
+            }),
+          ],
+          edit,
+        );
         showDose(id);
       }}
     >
       <DoseFields
         draft={draft}
         change={change}
-        plan={plan}
+        plan={version}
         fixedMedicine={!!plan}
         stockOf={(medicineId) => usualStock(state!, medicineId)}
         plannedTimes={passedTimes(plan, opened)}
       />
+      {version && version.id !== plan?.id && (
+        <Notice>
+          {tr('forms.planThatDay', { plan: planBrief(version, i18n) })}
+        </Notice>
+      )}
       <Copy muted size={13}>
         {draft.outcome === 'taken'
           ? tr('forms.takenLimit')
@@ -357,6 +389,20 @@ function stockOfDose(state: State, dose: Dose) {
     counted,
     returns: dose.deductStock && !!batch && !batch.discarded && !counted,
   };
+}
+
+/** The plan of the dose. A dose that moves to another day belongs to the plan of that day. */
+function planForDay(state: State, dose: Dose, at: string) {
+  const plan = state.regimens.find((item) => item.id === dose.regimenId);
+  const time = tryDateTime(at);
+  if (!plan || !time || localDate(time) === localDate(dose.at)) return plan;
+  const version = versionOn(state, plan.id, localDate(time));
+  // The old link stays valid.
+  return version &&
+    canLink(state, version) &&
+    (dose.outcome === 'taken' || version.kind === 'scheduled')
+    ? version
+    : plan;
 }
 
 export function CorrectDoseForm({
@@ -408,7 +454,7 @@ export function CorrectDoseForm({
       : stockNow(medicineId);
   const plan =
     draft.medicineId === dose.medicineId
-      ? state!.regimens.find((item) => item.id === dose.regimenId)
+      ? planForDay(state!, dose, draft.at)
       : undefined;
   const taken = quantity(dose.amount, dose.unit);
   return (

@@ -14,7 +14,7 @@ const MARGIN = 24;
 const FOOTER = 48;
 const SCALE = 3;
 const INNER = WIDTH - MARGIN * 2;
-const AMOUNT_WIDTH = 116;
+const AMOUNT_WIDTH = 128;
 
 // The card always uses the light palette, so it reads and prints the same.
 const ink = '#203B31';
@@ -155,9 +155,53 @@ function layout(
     );
   blocks.push(space(16));
 
+  if (card.plan) {
+    const { detail, plans } = card.plan;
+    const heading = (title: string) =>
+      sectionHeading(context, title, detail, 'outline');
+    const repeated = heading(tr('card.planContinued'));
+    blocks.push(heading(tr('card.plan')));
+    if (!plans.length)
+      blocks.push(text(tr('card.noPlans'), { size: 14, after: 12 }));
+    for (const plan of plans) {
+      const small = { size: 13, color: muted, after: 1 };
+      blocks.push({
+        ...row(
+          context,
+          plan,
+          tr('card.unverified'),
+          [{ value: plan.times, color: ink }],
+          {
+            labels: plan.labels,
+            below: [
+              text(plan.instructions, { size: 14, before: 6, after: 3 }),
+              ...(plan.dates ? [text(plan.dates, small)] : []),
+              text(plan.source, small),
+              ...(plan.upcoming
+                ? [
+                    text(plan.upcoming.plan, {
+                      size: 14,
+                      weight: 'bold',
+                      before: 6,
+                      after: 1,
+                    }),
+                    ...plan.upcoming.details.map((value) =>
+                      text(value, { size: 14, after: 1 }),
+                    ),
+                  ]
+                : []),
+            ],
+          },
+        ),
+        repeat: [repeated],
+      });
+    }
+    blocks.push(space(20));
+  }
+
   if (card.taken) {
     const heading = (title: string) =>
-      sectionHeading(context, title, card.taken!.period, true);
+      sectionHeading(context, title, card.taken!.period, 'solid');
     const repeated = heading(tr('card.takenContinued'));
     blocks.push(heading(tr('card.taken')));
     if (!card.taken.days.length)
@@ -189,7 +233,7 @@ function layout(
 
   if (card.home) {
     const heading = (title: string) =>
-      sectionHeading(context, title, tr('card.homeDetail'), false);
+      sectionHeading(context, title, tr('card.homeDetail'), 'pale');
     const repeated = heading(tr('card.homeContinued'));
     blocks.push(heading(tr('card.home')));
     if (!card.home.length)
@@ -209,14 +253,17 @@ function layout(
   return blocks;
 }
 
-/** Taken uses a solid band and At home a pale one, so they never look alike. */
+/**
+ * Current plan uses an outlined band, Taken a solid one and At home a pale one, so they never
+ * look alike, also in black and white.
+ */
 function sectionHeading(
   context: CanvasRenderingContext2D,
   title: string,
   detail: string,
-  solid: boolean,
+  band: 'outline' | 'solid' | 'pale',
 ): Block {
-  const color = solid ? '#FFFFFF' : ink;
+  const color = band === 'solid' ? '#FFFFFF' : ink;
   const width = INNER - 28;
   const parts = [
     textBlock(context, title, {
@@ -228,15 +275,23 @@ function sectionHeading(
     }),
     textBlock(context, detail, { size: 13, color, width, x: MARGIN + 14 }),
   ];
-  const band = parts.reduce((sum, part) => sum + part.height, 0) + 20;
+  const height = parts.reduce((sum, part) => sum + part.height, 0) + 20;
   return {
-    height: band + 8,
+    height: height + 8,
     keepWithNext: true,
     draw(y) {
-      context.fillStyle = solid ? accent : soft;
       context.beginPath();
-      context.roundRect(MARGIN, y, INNER, band, 12);
-      context.fill();
+      if (band === 'outline') {
+        // Half of the stroke falls outside its path.
+        context.roundRect(MARGIN + 1, y + 1, INNER - 2, height - 2, 11);
+        context.strokeStyle = accent;
+        context.lineWidth = 2;
+        context.stroke();
+      } else {
+        context.roundRect(MARGIN, y, INNER, height, 12);
+        context.fillStyle = band === 'solid' ? accent : soft;
+        context.fill();
+      }
       parts[0]!.draw(y + 10);
       parts[1]!.draw(y + 10 + parts[0]!.height);
     },
@@ -248,6 +303,8 @@ function row(
   medicine: CardMedicine,
   unverified: string,
   details: { value: string; color: string }[],
+  /** Labels stand out under the name. Blocks below use the full width of the card. */
+  { labels = [], below = [] }: { labels?: string[]; below?: Block[] } = {},
 ): Block {
   const width = INNER - AMOUNT_WIDTH - 12;
   const left = [
@@ -257,6 +314,15 @@ function row(
       width,
       after: 1,
     }),
+    ...labels.map((label) =>
+      textBlock(context, label, {
+        size: 14,
+        weight: 'bold',
+        color: warning,
+        width,
+        after: 1,
+      }),
+    ),
     ...(medicine.genericName
       ? [
           textBlock(context, medicine.genericName, {
@@ -293,12 +359,17 @@ function row(
   ];
   const total = (blocks: Block[]) =>
     blocks.reduce((sum, block) => sum + block.height, 0);
+  const columns = Math.max(total(left), total(right));
   return {
-    height: Math.max(total(left), total(right)) + 20,
+    height: columns + total(below) + 20,
     row: true,
     draw(y) {
-      for (const column of [left, right]) {
-        let position = y + 10;
+      for (const [column, top] of [
+        [left, 0],
+        [right, 0],
+        [below, columns],
+      ] as const) {
+        let position = y + 10 + top;
         for (const block of column) {
           block.draw(position);
           position += block.height;
@@ -328,7 +399,9 @@ function textBlock(
   const font = canvasFont(size, style.weight ?? 'regular', value);
   const lineHeight = Math.round(size * 1.4);
   context.font = font;
-  const lines = wrap(context, value, width);
+  const lines = value
+    .split(/[\r\n]+/)
+    .flatMap((typed) => wrap(context, typed, width));
   return {
     height:
       lines.length * lineHeight + (style.before ?? 0) + (style.after ?? 0),
