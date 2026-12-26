@@ -111,6 +111,7 @@ test('GitHub sign-in opens the same existing records on a second device and keep
     expect((await db.records(owner.subject)).state.medicines).toHaveLength(1);
   } finally {
     await secondContext.close();
+    listener.closeAllConnections();
     await new Promise<void>((resolve) => listener.close(() => resolve()));
     db.close();
   }
