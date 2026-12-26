@@ -311,10 +311,17 @@ function passedTimes(plan: Regimen | undefined, day: string): string[] {
     (plan.endOn && day > plan.endOn)
   )
     return [];
-  const now = formatDateTimeInput();
+  // A paused version is known to have been paused since at least its last update.
+  const until =
+    plan.status === 'paused'
+      ? Math.min(Date.now(), Date.parse(plan.updatedAt))
+      : Date.now();
   return plan.times
     .map((time) => `${day} ${time}`)
-    .filter((at) => at < now && tryDateTime(at));
+    .filter((at) => {
+      const time = tryDateTime(at);
+      return time && Date.parse(time) < until;
+    });
 }
 
 export function DoseForm({

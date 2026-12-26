@@ -4,8 +4,19 @@ const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: true });
 const morning = new Date(2026, 11, 26, 9, 0);
 
-/** One medicine with a plan of one tablet at 08:00, on the Plans page. */
-async function addPlan(page: Page, strength?: string) {
+/** One medicine with a daily plan of one tablet, on the Plans page. */
+async function addPlan(
+  page: Page,
+  {
+    strength,
+    time,
+    start = '2026-12-01',
+  }: {
+    strength?: string;
+    time?: string;
+    start?: string;
+  } = {},
+) {
   await page.goto('/');
   await button(page, 'Add your first medicine').click();
   await page
@@ -21,10 +32,11 @@ async function addPlan(page: Page, strength?: string) {
   await button(page, 'Add plan').click();
   await page.getByLabel('Planned amount (tablet)', { exact: true }).fill('1');
   await button(page, 'Scheduled').click();
+  if (time) await page.getByLabel('Time 1', { exact: true }).fill(time);
   await page
     .getByLabel('Instructions', { exact: true })
     .fill('Synthetic instruction');
-  await page.getByLabel('Start date', { exact: true }).fill('2026-12-01');
+  await page.getByLabel('Start date', { exact: true }).fill(start);
   await button(page, 'Save plan').click();
   await expect(button(page, 'Change plan')).toBeVisible();
 }
@@ -109,8 +121,41 @@ test('a correction keeps an explicit deduction when the batch returns', async ({
   await expect(page.getByText(/^[67] tablet$/).last()).toHaveText('6 tablet');
 });
 
-test.describe('when the clocks move forward in New York', () => {
+test('a paused plan offers only times before the pause', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 20, 10));
+  await addPlan(page, { time: '20:00' });
+  await button(page, 'Pause').click();
+  await button(page, 'Confirm status').click();
+  await expect(button(page, 'Resume')).toBeVisible();
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 10));
+  await button(page, 'Record dose').click();
+  const at = page.getByLabel('When (local time)');
+  const shortcut = button(page, 'Planned time: 20:00');
+  await at.fill('2026-12-19T10:00');
+  await expect(shortcut).toBeVisible();
+  await at.fill('2026-12-25T10:00');
+  await expect(shortcut).toBeHidden();
+});
+
+test.describe('when the clocks change in New York', () => {
   test.use({ timezoneId: 'America/New_York' });
+
+  test('a passed shortcut survives the repeated hour', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-11-01T05:50:00Z'));
+    await addPlan(page, { time: '01:30', start: '2026-10-01' });
+    await button(page, 'Record dose').click();
+    const shortcut = button(page, 'Planned time: 01:30');
+    await expect(shortcut).toBeVisible();
+    await page.clock.setFixedTime(new Date('2026-11-01T06:05:00Z'));
+    await page.getByLabel('Amount (tablet)', { exact: true }).fill('2');
+    await expect(shortcut).toBeVisible();
+    await shortcut.click();
+    await expect(page.getByLabel('When (local time)')).toHaveValue(
+      '2026-11-01T01:30',
+    );
+    await button(page, 'Confirm dose taken').click();
+    await expect(inDialog(page)).toBeHidden();
+  });
 
   test('shortcuts follow the schedule and skip missing local times', async ({
     page,
@@ -143,7 +188,7 @@ test('backdating across a formulation change requires review', async ({
   page,
 }) => {
   await page.clock.setFixedTime(morning);
-  await addPlan(page, '500');
+  await addPlan(page, { strength: '500' });
   await page.getByRole('link', { name: 'Cabinet', exact: true }).click();
   await button(page, 'Open Example tablets').click();
   await button(page, 'Edit medicine').click();
