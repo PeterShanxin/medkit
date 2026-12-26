@@ -55,6 +55,49 @@ const cardText = async (page: Page) => {
 };
 const inDialog = (page: Page) => page.getByRole('dialog');
 
+test('planned time preserves the selected dose day', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 10));
+  await addPlan(page);
+  await button(page, 'Record dose').click();
+  const at = page.getByLabel('When (local time)', { exact: true });
+  await at.fill('2026-12-25T10:00');
+  await button(page, 'Planned time: 08:00').click();
+  await expect(at).toHaveValue('2026-12-25T08:00');
+  await button(page, 'Confirm dose taken').click();
+  await expect(inDialog(page)).toBeHidden();
+  await expect(page.getByText(/^Recorded today: /)).toBeHidden();
+});
+
+test.describe('when the clocks move forward in New York', () => {
+  test.use({ timezoneId: 'America/New_York' });
+
+  test('shortcuts follow the schedule and skip missing local times', async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date('2026-12-26T15:00:00Z'));
+    await addPlan(page);
+    await button(page, 'Change plan').click();
+    await page.getByLabel('Time 1', { exact: true }).fill('02:30');
+    await button(page, 'Review changes').click();
+    await save(page);
+
+    await page.clock.setFixedTime(new Date('2027-03-15T04:05:00Z'));
+    await button(page, 'Record dose').click();
+    const at = page.getByLabel('When (local time)', { exact: true });
+    const shortcut = button(page, 'Planned time: 02:30');
+    await expect(shortcut).toBeHidden();
+    await at.fill('2027-03-13T12:00');
+    await expect(shortcut).toBeVisible();
+    await at.fill('2027-03-14T12:00');
+    await expect(shortcut).toBeHidden();
+    await at.fill('2026-12-25T12:00');
+    await expect(button(page, 'Planned time: 08:00')).toBeVisible();
+    await expect(shortcut).toBeHidden();
+    await at.clear();
+    await expect(button(page, /^Planned time:/)).toBeHidden();
+  });
+});
+
 test('a change from today keeps the dose of this morning and the earlier plan', async ({
   page,
 }) => {

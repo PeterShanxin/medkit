@@ -86,7 +86,7 @@ function DoseFields({
   change,
   plan,
   fixedMedicine,
-  plannedTimes = [],
+  showPlannedTimes,
   stockOf,
   deducts = (batchId) => !!batchId,
   originalBatchId,
@@ -97,7 +97,7 @@ function DoseFields({
   change: Change;
   plan?: Regimen;
   fixedMedicine?: boolean;
-  plannedTimes?: string[];
+  showPlannedTimes?: boolean;
   /** The batch and the deduction to start with for a medicine. */
   stockOf(medicineId: string): Stock;
   /** Whether a dose of this batch usually leaves the stock. */
@@ -116,6 +116,8 @@ function DoseFields({
   const batches = batchesOf(state!, draft.medicineId, originalBatchId);
   const batch = batches.find((item) => item.id === draft.batchId);
   const at = tryDateTime(draft.at);
+  const plannedTimes =
+    showPlannedTimes && at ? passedTimes(plan, localDate(at)) : [];
   return (
     <>
       {fixedMedicine ? (
@@ -275,16 +277,18 @@ function recordCommand(
   };
 }
 
-/** Today's planned times that have passed, to record a dose later in the day. */
-function passedTimes(plan: Regimen | undefined, now: Date): string[] {
-  if (plan?.kind !== 'scheduled') return [];
-  const [today, clock] = formatDateTimeInput(now).split(' ') as [
-    string,
-    string,
-  ];
+/** A planned time can be missing when the clocks move forward. */
+function passedTimes(plan: Regimen | undefined, day: string): string[] {
+  if (
+    plan?.kind !== 'scheduled' ||
+    day < plan.startOn ||
+    (plan.endOn && day > plan.endOn)
+  )
+    return [];
+  const now = formatDateTimeInput();
   return plan.times
-    .filter((time) => time < clock)
-    .map((time) => `${today} ${time}`);
+    .map((time) => `${day} ${time}`)
+    .filter((at) => at < now && tryDateTime(at));
 }
 
 export function DoseForm({
@@ -300,7 +304,6 @@ export function DoseForm({
   const { tr } = i18n;
   const { state, run } = useRecords();
   const { showDose } = useSaved();
-  const [opened] = useState(() => new Date());
   const [id] = useState(uuid);
   const [draft, setDraft] = useState<Draft>(() => {
     const medicines = state!.medicines.filter((item) => !item.archived);
@@ -313,7 +316,7 @@ export function DoseForm({
       medicineId: initial,
       ...usualStock(state!, initial),
       amount: plan?.amount.toString() ?? '',
-      at: formatDateTimeInput(opened),
+      at: formatDateTimeInput(),
       outcome: 'taken',
       episodeId: plan?.episodeId ?? '',
       notes: '',
@@ -362,7 +365,7 @@ export function DoseForm({
         plan={version}
         fixedMedicine={!!plan}
         stockOf={(medicineId) => usualStock(state!, medicineId)}
-        plannedTimes={passedTimes(plan, opened)}
+        showPlannedTimes
       />
       {version && version.id !== plan?.id && (
         <Notice>
