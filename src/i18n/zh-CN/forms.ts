@@ -29,6 +29,7 @@ export const forms: Messages = {
   unspecifiedLocation: '未记录存放位置',
   expiresOn: '有效期至 {date}',
   expiryUnknown: '未记录有效期',
+  laterBatchNotice: '这个批次的取得日期晚于用药日期。请检查批次或日期。',
   expiredBatchNotice:
     '按填写的时间，这个批次当时已过期。这里只记录已经发生的用药，不代表建议使用。',
   deductStock: '从所选批次扣减这次用量',
