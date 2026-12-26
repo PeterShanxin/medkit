@@ -31,7 +31,7 @@ Use these terms in `src/i18n/zh-CN`. Agree on a new term here before you use it 
 | medication plan, plan           | 用药计划、计划         |                                                 |
 | change a plan, planned change   | 更改计划、已安排的更改 | 取消更改 cancels it; not 撤销, which is an undo |
 | earlier version (of a plan)     | 以往版本               | what applied before a change                    |
-| current plan (on the card)      | 当前计划               | says 不代表已经用药 beside it                   |
+| current plan (on the card)      | 当前计划               | with its date beside it                         |
 | as needed, scheduled            | 按需、定时             |                                                 |
 | dose (a recorded event)         | 用药记录               | not 剂量, which reads as an amount              |
 | record a dose                   | 记录用药               |                                                 |

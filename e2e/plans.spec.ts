@@ -105,7 +105,7 @@ test('a change from today keeps the dose of this morning and the earlier plan', 
 
   const [plan, taken] = (await cardText(page)).split('\nTAKEN');
   expect(plan).toContain('CURRENT PLAN');
-  expect(plan).toContain('not a record of doses taken');
+  expect(plan).toContain('As of 26 Dec 2026\n');
   expect(plan).toMatch(/2 tablets · 08:00, 20:00/);
   expect(plan).toContain('Since 26 Dec 2026, plan started 1 Dec 2026');
   expect(taken).toMatch(/1 tablet · 09:00/);

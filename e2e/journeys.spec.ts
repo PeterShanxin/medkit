@@ -320,7 +320,7 @@ test('medication card separates doses taken from stock at home and saves a PDF',
   expect(taken).toContain('Example tablets (示例药品)');
   expect(taken).not.toContain('Unused syrup');
   expect(home).toMatch(
-    /Unused syrup · Example syrup, strength not recorded · 6 tablets · Expiry not recorded/,
+    /Unused syrup · Example syrup, strength not recorded · 6 tablets$/m,
   );
   const save = page.getByRole('button', { name: 'Save as PDF', exact: true });
   await expect(save).toBeEnabled();
@@ -338,30 +338,10 @@ test('medication card separates doses taken from stock at home and saves a PDF',
   expect(pdf.startsWith('%PDF-1.4')).toBe(true);
   expect(pdf).toContain('/Filter /DCTDecode');
 
-  // The list of unchecked strengths is a page of its own, and only when chosen.
-  await expect(card).toHaveAttribute(
-    'aria-label',
-    /The strengths of 2 medicines were not checked against the package\.\n/,
-  );
-  const images = card.locator('img');
-  const pages = await images.count();
-  const list = page.getByRole('checkbox', { name: 'Unverified strengths' });
-  await expect(list).not.toBeChecked();
-  await list.click();
-  await expect(card).toHaveAttribute(
-    'aria-label',
-    /UNVERIFIED STRENGTHS\n[^\n]+\nExample tablets [^\n]+\nUnused syrup [^\n]+$/,
-  );
-  await expect(images).toHaveCount(pages + 1);
-  await expect(save).toBeEnabled();
-  await list.click();
-  await expect(images).toHaveCount(pages);
-
   await page.getByRole('checkbox', { name: 'Doses taken' }).click();
   await expect(card).not.toHaveAttribute('aria-label', /TAKEN/);
   await page.getByRole('checkbox', { name: 'Medicines at home' }).click();
   await expect(card).toHaveAttribute('aria-label', /CURRENT PLAN/);
-  await expect(list).toBeHidden();
   await page.getByRole('checkbox', { name: 'Current plan' }).click();
   await expect(
     page.getByText('Choose at least one section to show.'),
@@ -389,11 +369,11 @@ test('an open medication card is made again when the date changes', async ({
   const card = page.getByRole('img', { name: /^Medication card/ });
   await expect(card).toHaveAttribute(
     'aria-label',
-    /As of 23 Dec 2026\.[\s\S]*As needed[\s\S]*24 Nov 2026 to 23 Dec 2026/,
+    /As of 23 Dec 2026\n[\s\S]*As needed[\s\S]*24 Nov 2026 to 23 Dec 2026/,
   );
   await page.clock.fastForward('03:00');
   await expect(card).toHaveAttribute(
     'aria-label',
-    /As of 24 Dec 2026\.[\s\S]*As needed[\s\S]*25 Nov 2026 to 24 Dec 2026/,
+    /As of 24 Dec 2026\n[\s\S]*As needed[\s\S]*25 Nov 2026 to 24 Dec 2026/,
   );
 });

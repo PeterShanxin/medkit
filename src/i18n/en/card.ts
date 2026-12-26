@@ -1,21 +1,11 @@
 export const card = {
   // On the card
   title: 'Medication card',
-  source:
-    'From records the user entered in MedKit. Not a verified prescription list.',
-  unverifiedOne:
-    'The strength of 1 medicine was not checked against the package.',
-  unverifiedMany:
-    'The strengths of {count} medicines were not checked against the package.',
-  unverifiedListed: '{summary} Listed at the end.',
-  unverified: 'Unverified strengths',
-  unverifiedContinued: 'Unverified strengths, continued',
-  unverifiedDetail: 'Compare the strengths on this card with the packages.',
   nameWithGeneric: '{name} ({genericName})',
   plan: 'Current plan',
   planContinued: 'Current plan, continued',
-  planDetail: 'As of {date}. What was planned, not a record of doses taken.',
-  noPlans: 'No current plan recorded. The records may be incomplete.',
+  planDetail: 'As of {date}',
+  noPlans: 'No current plan recorded.',
   planPaused: 'Paused',
   planStarts: 'Starts {date}',
   planSince: 'Since {date}',
@@ -27,13 +17,12 @@ export const card = {
   planSeparator: ', ',
   taken: 'Taken',
   takenContinued: 'Taken, continued',
-  noDoses: 'No doses recorded in this period. The records may be incomplete.',
+  noDoses: 'No doses recorded in this period.',
   home: 'At home',
   homeContinued: 'At home, continued',
-  homeDetail: 'Medicines in the cabinet. This does not mean they were taken.',
   noStock: 'No medicines recorded at home.',
   sample: 'Sample data',
-  madeOn: 'Made {time}',
+  madeOn: 'Made {time} · User entered',
   footerMadeOn: 'made {time}',
   footerPage: 'page {page} of {pages}',
   dateAndTime: '{date}, {time}',
@@ -51,9 +40,7 @@ export const card = {
   ingredientStrength: '{ingredient}, {strength}',
   ingredientWithoutStrength: '{ingredient}, strength not recorded',
   strengthSeparator: '; ',
-  quantityNotRecorded: 'Quantity not recorded',
   someExpired: '{quantity} expired',
-  someWithoutExpiry: 'Expiry not recorded for {quantity}',
 
   // On the page around it
   description:
