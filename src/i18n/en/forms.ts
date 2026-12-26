@@ -25,6 +25,8 @@ export const forms = {
   unspecifiedLocation: 'Unspecified location',
   expiresOn: 'expires {date}',
   expiryUnknown: 'expiry unknown',
+  laterBatchNotice:
+    'This batch was acquired after the dose. Check the batch or date.',
   expiredBatchNotice:
     'This batch was expired at the entered time. This form records what already happened; it does not recommend taking it.',
   deductStock: 'Deduct this amount from the selected batch',

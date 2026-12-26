@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
-async function addMedicine(page: Page, expiry: string) {
+async function addMedicine(page: Page, expiry: string, quantity = '20') {
   await page
     .getByRole('button', { name: 'Add your first medicine', exact: true })
     .click();
   await page
     .getByLabel('Medicine name', { exact: true })
     .fill('Example tablets');
-  await page.getByLabel('Quantity (tablet)', { exact: true }).fill('20');
+  await page.getByLabel('Quantity (tablet)', { exact: true }).fill(quantity);
   await page.getByLabel('Expiry date (optional)', { exact: true }).fill(expiry);
   await page
     .getByRole('button', { name: 'Add to cabinet', exact: true })
@@ -22,6 +22,57 @@ const openMedicine = async (page: Page) => {
     .getByRole('button', { name: 'Open Example tablets', exact: true })
     .click();
 };
+
+test('backdated dose does not automatically select a later acquisition', async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole('button', { name, exact: true });
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 10));
+  await page.goto('/');
+  await addMedicine(page, '2027-06-30', '10');
+  await openMedicine(page);
+  await button('Edit batch 1').click();
+  await page.getByLabel('Acquisition date (optional)').fill('2026-12-01');
+  await button('Save batch').click();
+  await expect(button('Save batch')).toBeHidden();
+  await button('Add batch').click();
+  await page.getByLabel('Quantity (tablet)', { exact: true }).fill('10');
+  await page.getByLabel('Expiry date (optional)').fill('2027-01-31');
+  await expect(page.getByLabel('Acquisition date (optional)')).toHaveValue(
+    '2026-12-26',
+  );
+  await button('Add batch').last().click();
+  await expect(button('Edit batch 2')).toBeVisible();
+
+  await button('Record a dose').click();
+  await page.getByLabel('Amount (tablet)', { exact: true }).fill('1');
+  await page.getByLabel('When (local time)').fill('2026-12-25T20:00');
+  await button('Confirm dose taken').click();
+  await expect(button('Confirm dose taken')).toBeHidden();
+  await page.reload();
+  await expect(page.getByText(/^(9|10) tablet$/)).toHaveText([
+    '9 tablet',
+    '10 tablet',
+  ]);
+});
+
+test('a batch with no acquisition date is available through its expiry day', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 10));
+  await page.goto('/');
+  await addMedicine(page, '2026-12-25');
+  await openMedicine(page);
+  await page.getByRole('button', { name: 'Record a dose' }).click();
+  const at = page.getByLabel('When (local time)');
+  const batch = page.getByRole('button', { name: /^Inventory batch:/ });
+  await expect(batch).toContainText('No batch');
+  await at.fill('2026-12-25T23:59');
+  await expect(batch).toContainText('expires 2026-12-25');
+  await at.fill('2026-12-26T00:00');
+  await expect(batch).toContainText('No batch');
+});
 
 test.describe('in Singapore', () => {
   test.use({ timezoneId: 'Asia/Singapore' });
@@ -103,4 +154,16 @@ test('a flight to another time zone changes the date of an open page', async ({
     .fill('Travel case');
   await page.getByRole('button', { name: 'Save batch', exact: true }).click();
   await expect(page.getByText('Travel case', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Record a dose' }).click();
+  const batch = page.getByRole('button', { name: /^Inventory batch:/ });
+  await expect(batch).toContainText('20 tablet');
+  await batch.click();
+  await page.getByRole('button', { name: /^Travel case/ }).click();
+  await page.getByLabel('When (local time)').fill('2026-12-22T10:00');
+  await expect(batch).toContainText('Travel case');
+  await expect(
+    page.getByText(
+      'This batch was acquired after the dose. Check the batch or date.',
+    ),
+  ).toBeVisible();
 });
