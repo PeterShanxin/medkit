@@ -6,12 +6,6 @@ export const card: Messages = {
   // On the card
   title: '用药卡',
   source: '内容来自用户在 MedKit 里自己填写的记录，不是经过核实的处方清单。',
-  unverifiedOne: '有 1 种药的含量未与药盒核对。',
-  unverifiedMany: '有 {count} 种药的含量未与药盒核对。',
-  unverifiedListed: '{summary}名单附后。',
-  unverified: '含量未核对的药',
-  unverifiedContinued: '含量未核对的药（续）',
-  unverifiedDetail: '请对照药盒，核对卡上的含量。',
   nameWithGeneric: '{name}（{genericName}）',
   plan: '当前计划',
   planContinued: '当前计划（续）',

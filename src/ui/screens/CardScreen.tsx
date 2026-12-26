@@ -35,7 +35,6 @@ export function CardScreen() {
   const [plan, setPlan] = useState(true);
   const [taken, setTaken] = useState(true);
   const [home, setHome] = useState(true);
-  const [unverified, setUnverified] = useState(false);
   const [days, setDays] = useState('30');
   const [drawn, setDrawn] = useState<DrawnCard | null>(null);
   const [error, setError] = useState<Message | null>(null);
@@ -57,13 +56,9 @@ export function CardScreen() {
   const card = useMemo(
     () =>
       state
-        ? medicationCard(
-            state,
-            { plan, taken, home, unverified, days: Number(days) },
-            i18n,
-          )
+        ? medicationCard(state, { plan, taken, home, days: Number(days) }, i18n)
         : null,
-    [records, plan, taken, home, unverified, days, day, i18n],
+    [records, plan, taken, home, days, day, i18n],
   );
 
   useEffect(() => {
@@ -178,16 +173,6 @@ export function CardScreen() {
               value={home}
               onChange={setHome}
             />
-            {card.unverified && (
-              <>
-                {divider}
-                <Toggle
-                  label={tr('card.unverified')}
-                  value={unverified}
-                  onChange={setUnverified}
-                />
-              </>
-            )}
             <View
               style={{
                 borderTopWidth: 1,

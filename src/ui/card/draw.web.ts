@@ -30,8 +30,6 @@ interface Block {
   row?: boolean;
   /** Never leave this block as the last one on a page. */
   keepWithNext?: boolean;
-  /** Always starts a page. */
-  newPage?: boolean;
   /** Only separates its neighbors, so a page break replaces it. */
   gap?: boolean;
   /** Headings to repeat when a page starts with this block. */
@@ -88,7 +86,7 @@ export async function drawCard(
     );
     footer.draw(height - 30);
     drawn.push({
-      jpeg: await toJpeg(canvas),
+      jpeg: toJpeg(canvas),
       pixelWidth: canvas.width,
       pixelHeight: canvas.height,
       width: WIDTH,
@@ -106,10 +104,7 @@ function paginate(blocks: Block[]): Block[][] {
     while (blocks[end]!.keepWithNext && end < blocks.length - 1) end++;
     const group = blocks.slice(index, end + 1);
     const height = group.reduce((sum, block) => sum + block.height, 0);
-    if (
-      (group[0]!.newPage || y + height > HEIGHT - FOOTER) &&
-      pages.at(-1)!.length
-    ) {
+    if (y + height > HEIGHT - FOOTER && pages.at(-1)!.length) {
       if (group[0]!.gap) {
         index = end + 1;
         continue;
@@ -153,10 +148,6 @@ function layout(
     }),
     text(tr('card.source'), { size: 13, color: muted, after: 4 }),
   );
-  if (card.unverified)
-    blocks.push(
-      text(card.unverified.summary, { size: 13, weight: 'medium', after: 4 }),
-    );
   blocks.push(space(16));
 
   if (card.plan) {
@@ -174,8 +165,7 @@ function layout(
           labels: plan.labels,
           below: [
             text(plan.instructions, { size: 14, before: 6, after: 3 }),
-            ...(plan.dates ? [text(plan.dates, small)] : []),
-            text(plan.source, small),
+            text([plan.dates, plan.source].filter(Boolean).join(' · '), small),
             ...(plan.upcoming
               ? [
                   text(plan.upcoming.plan, {
@@ -194,7 +184,7 @@ function layout(
         repeat: [repeated],
       });
     }
-    blocks.push(space(20));
+    blocks.push(space(12));
   }
 
   if (card.taken) {
@@ -224,7 +214,7 @@ function layout(
         }),
       );
     }
-    blocks.push(space(20));
+    blocks.push(space(12));
   }
 
   if (card.home) {
@@ -245,47 +235,7 @@ function layout(
       }),
     );
   }
-
-  if (card.unverified?.listed) {
-    const heading = (title: string): Block =>
-      stack(
-        [
-          text(title, { size: 22, weight: 'display', after: 4 }),
-          text(tr('card.unverifiedDetail'), { size: 14, after: 10 }),
-        ],
-        { keepWithNext: true },
-      );
-    const repeated = heading(tr('card.unverifiedContinued'));
-    blocks.push({ ...heading(tr('card.unverified')), newPage: true });
-    for (const { name, genericName, strengths } of card.unverified.medicines)
-      blocks.push(
-        stack(
-          [
-            text(name, { size: 16, weight: 'medium', before: 10, after: 1 }),
-            ...(genericName ? [text(genericName, { size: 13, after: 1 })] : []),
-            ...strengths.map((strength) =>
-              text(strength, { size: 14, after: 1 }),
-            ),
-            { height: 10, draw() {} },
-          ],
-          { row: true, repeat: [repeated] },
-        ),
-      );
-  }
   return blocks;
-}
-
-function stack(parts: Block[], options: Partial<Block>): Block {
-  return {
-    ...options,
-    height: parts.reduce((sum, part) => sum + part.height, 0),
-    draw(y) {
-      for (const part of parts) {
-        part.draw(y);
-        y += part.height;
-      }
-    },
-  };
 }
 
 /**
@@ -489,13 +439,11 @@ function wrap(
   return lines;
 }
 
-async function toJpeg(
-  canvas: HTMLCanvasElement,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, 'image/jpeg', 0.92),
-  );
-  // i18n-exempt: the page shows its own message
-  if (!blob) throw new Error('The card could not be drawn.');
-  return new Uint8Array(await blob.arrayBuffer());
+/** `toBlob` waits for an idle page, up to a second for each page of the card. */
+function toJpeg(canvas: HTMLCanvasElement): Uint8Array<ArrayBuffer> {
+  const [type, content] = canvas.toDataURL('image/jpeg', 0.92).split(',');
+  // A canvas that cannot be read gives an empty image. i18n-exempt: the page shows its own message
+  if (type !== 'data:image/jpeg;base64' || !content)
+    throw new Error('The card could not be drawn.');
+  return Uint8Array.from(atob(content), (item) => item.charCodeAt(0));
 }
