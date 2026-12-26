@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 const button = (page: Page, name: string | RegExp) =>
@@ -121,40 +122,48 @@ test('a correction keeps an explicit deduction when the batch returns', async ({
   await expect(page.getByText(/^[67] tablet$/).last()).toHaveText('6 tablet');
 });
 
-test('a paused plan offers only times before the pause', async ({ page }) => {
-  await page.clock.setFixedTime(new Date(2026, 11, 20, 10));
-  await addPlan(page, { time: '20:00' });
+test('a paused plan offers no shortcuts, even for an earlier day', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(morning);
+  await addPlan(page);
   await button(page, 'Pause').click();
   await button(page, 'Confirm status').click();
   await expect(button(page, 'Resume')).toBeVisible();
-  await page.clock.setFixedTime(new Date(2026, 11, 26, 10));
   await button(page, 'Record dose').click();
-  const at = page.getByLabel('When (local time)');
-  const shortcut = button(page, 'Planned time: 20:00');
-  await at.fill('2026-12-19T10:00');
-  await expect(shortcut).toBeVisible();
-  await at.fill('2026-12-25T10:00');
+  const shortcut = button(page, /^Planned time:/);
+  await expect(shortcut).toBeHidden();
+  await page.getByLabel('When (local time)').fill('2026-12-25T10:00');
   await expect(shortcut).toBeHidden();
 });
 
 test.describe('when the clocks change in New York', () => {
   test.use({ timezoneId: 'America/New_York' });
 
-  test('a passed shortcut survives the repeated hour', async ({ page }) => {
-    await page.clock.setFixedTime(new Date('2026-11-01T05:50:00Z'));
+  test('a shortcut keeps the first 01:30 when saved after the second', async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date('2026-11-01T06:29:00Z'));
     await addPlan(page, { time: '01:30', start: '2026-10-01' });
     await button(page, 'Record dose').click();
     const shortcut = button(page, 'Planned time: 01:30');
-    await expect(shortcut).toBeVisible();
-    await page.clock.setFixedTime(new Date('2026-11-01T06:05:00Z'));
-    await page.getByLabel('Amount (tablet)', { exact: true }).fill('2');
     await expect(shortcut).toBeVisible();
     await shortcut.click();
     await expect(page.getByLabel('When (local time)')).toHaveValue(
       '2026-11-01T01:30',
     );
+    await page.clock.setFixedTime(new Date('2026-11-01T06:31:00Z'));
     await button(page, 'Confirm dose taken').click();
     await expect(inDialog(page)).toBeHidden();
+
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    const download = page.waitForEvent('download');
+    await button(page, 'Export all records').click();
+    const file = await download;
+    const content = await readFile(await file.path(), 'utf8');
+    expect(JSON.parse(content).state.doses[0].at).toBe(
+      '2026-11-01T05:30:00.000Z',
+    );
   });
 
   test('shortcuts follow the schedule and skip missing local times', async ({

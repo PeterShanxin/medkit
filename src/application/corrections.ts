@@ -31,23 +31,9 @@ export function stockEdited(before: State, after: State, batchId: string) {
  */
 export function countedAfter(state: State, doseId: string, batchId: string) {
   const recorded = recordedAt(state, doseId);
-  return (
-    recorded >= 0 &&
-    stockCounts(state.audit.slice(recorded + 1), batchId).length > 0
-  );
-}
-
-/** A batch can be added with its starting quantity long after it was acquired. */
-export function recountedAfter(state: State, batchId: string, at: string) {
-  const time = Date.parse(at);
-  return stockCounts(state.audit, batchId).some(
-    (entry) => entry.action === 'batch.adjust' && Date.parse(entry.at) > time,
-  );
-}
-
-function stockCounts(entries: State['audit'], batchId: string) {
+  if (recorded < 0) return false;
   const counts: State['audit'] = [];
-  for (const entry of entries) {
+  for (const entry of state.audit.slice(recorded + 1)) {
     if (entry.entityId !== batchId) continue;
     if (entry.action === 'batch.add') counts.push(entry);
     if (entry.action !== 'batch.adjust') continue;
@@ -58,5 +44,5 @@ function stockCounts(entries: State['audit'], batchId: string) {
     if (undone) counts.pop();
     else counts.push(entry);
   }
-  return counts;
+  return counts.length > 0;
 }
