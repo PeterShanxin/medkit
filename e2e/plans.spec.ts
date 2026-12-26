@@ -69,6 +69,14 @@ test('a change from today keeps the dose of this morning and the earlier plan', 
   await button(page, 'Change plan').click();
   await button(page, 'Review changes').click();
   await expect(page.getByText(/The plan has not changed/)).toBeVisible();
+  // Instructions such as "with breakfast" may not fit another time.
+  await page.getByLabel('Time 1', { exact: true }).fill('20:00');
+  await button(page, 'Review changes').click();
+  await expect(
+    inDialog(page).getByText(/instructions stay the same/),
+  ).toBeVisible();
+  await button(page, 'Back').click();
+  await page.getByLabel('Time 1', { exact: true }).fill('08:00');
   await page.getByLabel('Planned amount (tablet)', { exact: true }).fill('2');
   await button(page, 'Add another time').click();
   await page.getByLabel('Time 2', { exact: true }).fill('20:00');

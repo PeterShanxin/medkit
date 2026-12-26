@@ -478,32 +478,33 @@ describe('current plan on the medication card', () => {
     expect(hasUnverified(medicationCard(checked, onlyPlan, english, now))).toBe(
       false,
     );
-    const state = changePlan(
-      mutate(checked, {
-        type: 'medicine.save',
-        id: medicineId,
-        data: {
-          ...medicineInput,
-          name: 'New pack',
-          ingredients: [
-            { name: 'Paracetamol', amount: 250, unit: 'mg', per: 1 },
-          ],
-          labelChecked: false,
+    // The strength of the new label, or the old one that is no longer checked.
+    for (const amount of [250, 500]) {
+      const state = changePlan(
+        mutate(checked, {
+          type: 'medicine.save',
+          id: medicineId,
+          data: {
+            ...medicineInput,
+            name: 'New pack',
+            ingredients: [{ name: 'Paracetamol', amount, unit: 'mg', per: 1 }],
+            labelChecked: false,
+          },
+        }),
+        planId,
+        { amount: 2, startOn: '2026-11-20' },
+      );
+      const changed = medicationCard(state, onlyPlan, english, now);
+      expect(changed.plan!.plans).toMatchObject([
+        {
+          strengths: ['Paracetamol, 500 mg per tablet'],
+          upcoming: {
+            details: [`Paracetamol, ${amount} mg per tablet (unverified)`],
+          },
         },
-      }),
-      planId,
-      { amount: 2, startOn: '2026-11-20' },
-    );
-    const changed = medicationCard(state, onlyPlan, english, now);
-    expect(changed.plan!.plans).toMatchObject([
-      {
-        strengths: ['Paracetamol, 500 mg per tablet'],
-        upcoming: {
-          details: ['Paracetamol, 250 mg per tablet (unverified)'],
-        },
-      },
-    ]);
-    expect(hasUnverified(changed)).toBe(true);
+      ]);
+      expect(hasUnverified(changed)).toBe(true);
+    }
   });
 
   describe.each(['Asia/Singapore', 'America/Los_Angeles'])(

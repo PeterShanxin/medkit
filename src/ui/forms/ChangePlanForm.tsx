@@ -118,11 +118,6 @@ export function ChangePlanForm({
           startOn={data.startOn}
           rows={rows()}
           linked={!!data.episodeId}
-          dailyChanged={
-            data.amount !== before.amount ||
-            data.kind !== before.kind ||
-            data.times.length !== before.times.length
-          }
           paused={current.status === 'paused'}
           replaces={upcoming}
         />
@@ -155,7 +150,6 @@ function ChangeReview({
   startOn,
   rows,
   linked,
-  dailyChanged,
   paused,
   replaces,
 }: {
@@ -163,8 +157,6 @@ function ChangeReview({
   startOn: string;
   rows: PlanRow[];
   linked: boolean;
-  /** What a day looks like changed, so written instructions may no longer match. */
-  dailyChanged: boolean;
   paused: boolean;
   replaces: Regimen | null;
 }) {
@@ -174,6 +166,10 @@ function ChangeReview({
   const day = date(startOn);
   const changed = rows.filter((row) => row.changed);
   const same = rows.filter((row) => !row.changed);
+  // What a day looks like changed, so written instructions may no longer match.
+  const dailyChanged = changed.some(
+    ({ field }) => field === 'amount' || field === 'times',
+  );
   const kept = same.find((row) => row.field === 'instructions');
   return (
     <>

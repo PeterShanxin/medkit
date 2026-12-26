@@ -156,6 +156,8 @@ function plannedChange(
   const after = describePlan(next, i18n);
   const sameStrength =
     before.strengths.join('\n') === after.strengths.join('\n');
+  // The current plan already says that its own strength is unverified.
+  const sameLabel = sameStrength && (after.checked || !before.checked);
   const from = {
     date: cardDate(next.startOn, i18n),
     amount: after.amount,
@@ -166,7 +168,7 @@ function plannedChange(
         ? tr('card.planFromAsNeeded', from)
         : tr('card.planFrom', { ...from, times: after.times }),
     details: [
-      ...(sameStrength ? [] : [strengthLine(after, i18n)]),
+      ...(sameLabel ? [] : [strengthLine(after, i18n)]),
       ...(before.instructions === after.instructions
         ? []
         : [after.instructions]),
@@ -178,7 +180,7 @@ function plannedChange(
         ? [tr('card.planPaused')]
         : []),
     ],
-    checked: sameStrength || after.checked,
+    checked: sameLabel || after.checked,
   };
 }
 
