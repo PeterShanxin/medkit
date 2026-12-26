@@ -45,7 +45,8 @@ async function reviewChange(
 
 const save = async (page: Page) => {
   await button(page, 'Save change').click();
-  await expect(button(page, 'Save change')).toBeHidden();
+  // The button changes to “Saving…” before the records are written.
+  await expect(page.getByText(/^Plan change saved: /)).toBeVisible();
 };
 const cardText = async (page: Page) => {
   await page.goto('/card');
@@ -93,7 +94,6 @@ test('a change from today keeps the dose of this morning and the earlier plan', 
   await button(page, 'Review changes').click();
   await save(page);
 
-  await expect(page.getByText(/^Plan change saved: /)).toBeVisible();
   await expect(page.getByText('2 tablet · 08:00, 20:00')).toBeVisible();
   // Without this, the dose of this morning would be recorded twice.
   await expect(
