@@ -347,15 +347,7 @@ export function DoseForm({
       submitLabel={tr(`forms.submit_${draft.outcome}`)}
       onClose={onClose}
       onSubmit={async (edit) => {
-        await run(
-          [
-            recordCommand(state!, draft, {
-              id,
-              plan: version && canLink(state!, version) ? version : plan,
-            }),
-          ],
-          edit,
-        );
+        await run([recordCommand(state!, draft, { id, plan: version })], edit);
         showDose(id);
       }}
     >

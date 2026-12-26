@@ -5,13 +5,15 @@ const button = (page: Page, name: string | RegExp) =>
 const morning = new Date(2026, 11, 26, 9, 0);
 
 /** One medicine with a plan of one tablet at 08:00, on the Plans page. */
-async function addPlan(page: Page) {
+async function addPlan(page: Page, strength?: string) {
   await page.goto('/');
   await button(page, 'Add your first medicine').click();
   await page
     .getByLabel('Medicine name', { exact: true })
     .fill('Example tablets');
   await page.getByLabel('Ingredient 1', { exact: true }).fill('Example');
+  if (strength)
+    await page.getByLabel('Strength 1', { exact: true }).fill(strength);
   await page.getByLabel('Quantity (tablet)', { exact: true }).fill('20');
   await button(page, 'Add to cabinet').click();
   await expect(button(page, 'Add to cabinet')).toBeHidden();
@@ -96,6 +98,44 @@ test.describe('when the clocks move forward in New York', () => {
     await at.clear();
     await expect(button(page, /^Planned time:/)).toBeHidden();
   });
+});
+
+test('backdating across a formulation change requires review', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(morning);
+  await addPlan(page, '500');
+  await page.getByRole('link', { name: 'Cabinet', exact: true }).click();
+  await button(page, 'Open Example tablets').click();
+  await button(page, 'Edit medicine').click();
+  const medicine = page.url();
+  await page.getByLabel('Strength 1', { exact: true }).fill('650');
+  await button(page, 'Save medicine').click();
+  await expect(button(page, 'Save medicine')).toBeHidden();
+  await page.getByRole('link', { name: 'Plans', exact: true }).click();
+  await reviewChange(page, { amount: '2' });
+  await save(page);
+
+  await button(page, 'Record dose').click();
+  await page
+    .getByLabel('When (local time)', { exact: true })
+    .fill('2026-12-25T20:00');
+  await expect(page.getByLabel('Amount (tablet)', { exact: true })).toHaveValue(
+    '1',
+  );
+  await button(page, 'Confirm dose taken').click();
+  await expect
+    .soft(
+      page.getByText(/^The formulation changed after this plan was created/),
+    )
+    .toBeVisible();
+  await page.goto(medicine);
+  await expect
+    .soft(page.getByText('20 tablet', { exact: true }).last())
+    .toBeVisible();
+  await expect(
+    page.getByText('No actual doses recorded for this medicine.'),
+  ).toBeVisible();
 });
 
 test('a change from today keeps the dose of this morning and the earlier plan', async ({
