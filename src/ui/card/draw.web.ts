@@ -1,8 +1,7 @@
 import type { Localizer } from '../../i18n';
-import {
-  hasUnverified,
-  type CardMedicine,
-  type MedicationCard,
+import type {
+  CardMedicine,
+  MedicationCard,
 } from '../../application/medication-card';
 import type { PdfPage } from '../../application/image-pdf';
 import { canvasFont, fonts } from '../theme';
@@ -31,6 +30,8 @@ interface Block {
   row?: boolean;
   /** Never leave this block as the last one on a page. */
   keepWithNext?: boolean;
+  /** Always starts a page. */
+  newPage?: boolean;
   /** Only separates its neighbors, so a page break replaces it. */
   gap?: boolean;
   /** Headings to repeat when a page starts with this block. */
@@ -105,7 +106,10 @@ function paginate(blocks: Block[]): Block[][] {
     while (blocks[end]!.keepWithNext && end < blocks.length - 1) end++;
     const group = blocks.slice(index, end + 1);
     const height = group.reduce((sum, block) => sum + block.height, 0);
-    if (y + height > HEIGHT - FOOTER && pages.at(-1)!.length) {
+    if (
+      (group[0]!.newPage || y + height > HEIGHT - FOOTER) &&
+      pages.at(-1)!.length
+    ) {
       if (group[0]!.gap) {
         index = end + 1;
         continue;
@@ -149,9 +153,9 @@ function layout(
     }),
     text(tr('card.source'), { size: 13, color: muted, after: 4 }),
   );
-  if (hasUnverified(card))
+  if (card.unverified)
     blocks.push(
-      text(tr('card.unverifiedDetail'), { size: 13, color: muted, after: 4 }),
+      text(card.unverified.summary, { size: 13, weight: 'medium', after: 4 }),
     );
   blocks.push(space(16));
 
@@ -166,33 +170,27 @@ function layout(
     for (const plan of plans) {
       const small = { size: 13, color: muted, after: 1 };
       blocks.push({
-        ...row(
-          context,
-          plan,
-          tr('card.unverified'),
-          [{ value: plan.times, color: ink }],
-          {
-            labels: plan.labels,
-            below: [
-              text(plan.instructions, { size: 14, before: 6, after: 3 }),
-              ...(plan.dates ? [text(plan.dates, small)] : []),
-              text(plan.source, small),
-              ...(plan.upcoming
-                ? [
-                    text(plan.upcoming.plan, {
-                      size: 14,
-                      weight: 'bold',
-                      before: 6,
-                      after: 1,
-                    }),
-                    ...plan.upcoming.details.map((value) =>
-                      text(value, { size: 14, after: 1 }),
-                    ),
-                  ]
-                : []),
-            ],
-          },
-        ),
+        ...row(context, plan, [{ value: plan.times, color: ink }], {
+          labels: plan.labels,
+          below: [
+            text(plan.instructions, { size: 14, before: 6, after: 3 }),
+            ...(plan.dates ? [text(plan.dates, small)] : []),
+            text(plan.source, small),
+            ...(plan.upcoming
+              ? [
+                  text(plan.upcoming.plan, {
+                    size: 14,
+                    weight: 'bold',
+                    before: 6,
+                    after: 1,
+                  }),
+                  ...plan.upcoming.details.map((value) =>
+                    text(value, { size: 14, after: 1 }),
+                  ),
+                ]
+              : []),
+          ],
+        }),
         repeat: [repeated],
       });
     }
@@ -221,9 +219,7 @@ function layout(
       blocks.push(date);
       day.doses.forEach((dose) =>
         blocks.push({
-          ...row(context, dose, tr('card.unverified'), [
-            { value: dose.time, color: muted },
-          ]),
+          ...row(context, dose, [{ value: dose.time, color: muted }]),
           repeat: [repeated, date],
         }),
       );
@@ -243,14 +239,53 @@ function layout(
         ...row(
           context,
           item,
-          tr('card.unverified'),
           item.warnings.map((value) => ({ value, color: warning })),
         ),
         repeat: [repeated],
       }),
     );
   }
+
+  if (card.unverified?.listed) {
+    const heading = (title: string): Block =>
+      stack(
+        [
+          text(title, { size: 22, weight: 'display', after: 4 }),
+          text(tr('card.unverifiedDetail'), { size: 14, after: 10 }),
+        ],
+        { keepWithNext: true },
+      );
+    const repeated = heading(tr('card.unverifiedContinued'));
+    blocks.push({ ...heading(tr('card.unverified')), newPage: true });
+    for (const { name, genericName, strengths } of card.unverified.medicines)
+      blocks.push(
+        stack(
+          [
+            text(name, { size: 16, weight: 'medium', before: 10, after: 1 }),
+            ...(genericName ? [text(genericName, { size: 13, after: 1 })] : []),
+            ...strengths.map((strength) =>
+              text(strength, { size: 14, after: 1 }),
+            ),
+            { height: 10, draw() {} },
+          ],
+          { row: true, repeat: [repeated] },
+        ),
+      );
+  }
   return blocks;
+}
+
+function stack(parts: Block[], options: Partial<Block>): Block {
+  return {
+    ...options,
+    height: parts.reduce((sum, part) => sum + part.height, 0),
+    draw(y) {
+      for (const part of parts) {
+        part.draw(y);
+        y += part.height;
+      }
+    },
+  };
 }
 
 /**
@@ -301,7 +336,6 @@ function sectionHeading(
 function row(
   context: CanvasRenderingContext2D,
   medicine: CardMedicine,
-  unverified: string,
   details: { value: string; color: string }[],
   /** Labels stand out under the name. Blocks below use the full width of the card. */
   { labels = [], below = [] }: { labels?: string[]; below?: Block[] } = {},
@@ -335,9 +369,6 @@ function row(
     ...medicine.strengths.map((strength) =>
       textBlock(context, strength, { size: 13, color: muted, width, after: 1 }),
     ),
-    ...(medicine.checked
-      ? []
-      : [textBlock(context, unverified, { size: 13, color: warning, width })]),
   ];
   const right = [
     textBlock(context, medicine.amount, {

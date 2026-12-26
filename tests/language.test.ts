@@ -157,7 +157,7 @@ describe('Chinese records', () => {
     expect(consultationSummary(voided, chinese, now)).toContain('已作废');
     const card = medicationCard(
       voided,
-      { plan: true, taken: true, home: true, days: 30 },
+      { plan: true, taken: true, home: true, unverified: false, days: 30 },
       chinese,
       now,
     );
@@ -167,7 +167,7 @@ describe('Chinese records', () => {
   it('writes the card in its own language and keeps typed names', () => {
     const card = medicationCard(
       state,
-      { plan: true, taken: true, home: true, days: 30 },
+      { plan: true, taken: true, home: true, unverified: false, days: 30 },
       chinese,
       now,
     );

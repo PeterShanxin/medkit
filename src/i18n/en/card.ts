@@ -3,10 +3,14 @@ export const card = {
   title: 'Medication card',
   source:
     'From records the user entered in MedKit. Not a verified prescription list.',
-  unverifiedDetail:
-    'Unverified: the strength was not checked against the medicine package.',
-  unverified: 'Unverified',
-  unverifiedInline: '{strengths} (unverified)',
+  unverifiedOne:
+    'The strength of 1 medicine was not checked against the package.',
+  unverifiedMany:
+    'The strengths of {count} medicines were not checked against the package.',
+  unverifiedListed: '{summary} Listed at the end.',
+  unverified: 'Unverified strengths',
+  unverifiedContinued: 'Unverified strengths, continued',
+  unverifiedDetail: 'Compare the strengths on this card with the packages.',
   nameWithGeneric: '{name} ({genericName})',
   plan: 'Current plan',
   planContinued: 'Current plan, continued',

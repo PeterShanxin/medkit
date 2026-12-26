@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { imagePdf } from '../src/application/image-pdf';
 import {
-  hasUnverified,
   medicationCard,
   medicationCardText,
 } from '../src/application/medication-card';
@@ -12,7 +11,13 @@ import type { Regimen, State } from '../src/domain/model';
 import { fixture, medicineInput, mutate, now } from './fixtures';
 import { withZone } from './zones';
 
-const everything = { plan: true, taken: true, home: true, days: 30 };
+const everything = {
+  plan: true,
+  taken: true,
+  home: true,
+  unverified: false,
+  days: 30,
+};
 const daysAgo = (days: number) =>
   new Date(Date.parse(now) - days * 86_400_000).toISOString();
 
@@ -142,7 +147,7 @@ describe('medication card', () => {
     expect(amounts(30)).toEqual(['1 tablet', '7 tablets', '8 tablets']);
   });
 
-  it('marks unknown strength, unchecked labels and expiry problems', () => {
+  it('shows unknown strength and expiry problems', () => {
     const { state: initial } = fixture();
     const { state } = addMedicine(
       initial,
@@ -165,7 +170,6 @@ describe('medication card', () => {
       amount: '5 tablets',
       warnings: ['4 tablets expired', 'Expiry not recorded for 1 tablet'],
     });
-    expect(medicationCardText(card, english)).toContain('Unverified:');
   });
 
   it('leaves out empty and archived stock but keeps an unknown quantity', () => {
@@ -288,7 +292,7 @@ describe('current plan on the medication card', () => {
   const { state: empty } = fixture();
 
   it('shows amount, times, instructions, dates and source', () => {
-    const { state } = addPlan(empty, 'Planned', {
+    const { state, medicineId } = addPlan(empty, 'Planned', {
       endOn: '2026-11-30',
       source: 'clinician',
     });
@@ -298,6 +302,7 @@ describe('current plan on the medication card', () => {
         'As of 9 Nov 2026. What was planned, not a record of doses taken.',
       plans: [
         {
+          id: medicineId,
           name: 'Planned',
           genericName: 'Example generic',
           strengths: ['Paracetamol, 500 mg per tablet'],
@@ -462,51 +467,6 @@ describe('current plan on the medication card', () => {
     ]);
   });
 
-  it('explains an unverified strength, also one that a change brings', () => {
-    const { state: unchecked } = addPlan(
-      empty,
-      'Unchecked',
-      {},
-      { labelChecked: false },
-    );
-    const onlyPlan = { ...everything, taken: false, home: false };
-    const card = medicationCard(unchecked, onlyPlan, english, now);
-    expect(hasUnverified(card)).toBe(true);
-    expect(medicationCardText(card, english)).toContain('Unverified:');
-
-    const { state: checked, planId, medicineId } = addPlan(empty, 'New pack');
-    expect(hasUnverified(medicationCard(checked, onlyPlan, english, now))).toBe(
-      false,
-    );
-    // The strength of the new label, or the old one that is no longer checked.
-    for (const amount of [250, 500]) {
-      const state = changePlan(
-        mutate(checked, {
-          type: 'medicine.save',
-          id: medicineId,
-          data: {
-            ...medicineInput,
-            name: 'New pack',
-            ingredients: [{ name: 'Paracetamol', amount, unit: 'mg', per: 1 }],
-            labelChecked: false,
-          },
-        }),
-        planId,
-        { amount: 2, startOn: '2026-11-20' },
-      );
-      const changed = medicationCard(state, onlyPlan, english, now);
-      expect(changed.plan!.plans).toMatchObject([
-        {
-          strengths: ['Paracetamol, 500 mg per tablet'],
-          upcoming: {
-            details: [`Paracetamol, ${amount} mg per tablet (unverified)`],
-          },
-        },
-      ]);
-      expect(hasUnverified(changed)).toBe(true);
-    }
-  });
-
   describe.each(['Asia/Singapore', 'America/Los_Angeles'])(
     'when a change starts tomorrow in %s',
     (zone) => {
@@ -550,6 +510,137 @@ describe('current plan on the medication card', () => {
       });
     },
   );
+});
+
+describe('medicines with an unchecked strength', () => {
+  const { state: empty } = fixture();
+  const unchecked = { labelChecked: false };
+  const summaryOf = (state: State, options = everything) =>
+    medicationCard(state, options, english, now).unverified;
+  const saveMedicine = (
+    state: State,
+    id: string,
+    data: Partial<typeof medicineInput>,
+  ) =>
+    mutate(state, {
+      type: 'medicine.save',
+      id,
+      data: { ...medicineInput, ...data },
+    });
+
+  it('counts them once at the top, and lists them only when asked', () => {
+    let { state } = addPlan(empty, 'Zinc', {}, unchecked);
+    ({ state } = addPlan(state, 'Aspirin', {}, unchecked));
+    ({ state } = addPlan(state, 'Checked'));
+    const card = medicationCard(state, everything, english, now);
+    // Each one is in the plan and at home.
+    const summary =
+      'The strengths of 2 medicines were not checked against the package.';
+    expect(card.unverified).toMatchObject({ summary, listed: false });
+    const short = medicationCardText(card, english);
+    expect(short.match(/checked/g)).toHaveLength(1);
+    expect(short).not.toMatch(/unverified/i);
+
+    const listed = { ...everything, unverified: true };
+    const text = medicationCardText(
+      medicationCard(state, listed, english, now),
+      english,
+    );
+    expect(text).toContain(`${summary} Listed at the end.`);
+    expect(text.split('UNVERIFIED STRENGTHS\n')[1]).toBe(
+      [
+        'Compare the strengths on this card with the packages.',
+        'Aspirin (Example generic) · Paracetamol, 500 mg per tablet',
+        'Zinc (Example generic) · Paracetamol, 500 mg per tablet',
+      ].join('\n'),
+    );
+    const translated = medicationCardText(
+      medicationCard(state, listed, chinese, now),
+      chinese,
+    );
+    expect(translated).toContain('有 2 种药的含量未与药盒核对。名单附后。');
+    expect(translated).toContain(
+      '含量未核对的药\n请对照药盒，核对卡上的含量。',
+    );
+  });
+
+  it('says nothing when every strength on the card was checked', () => {
+    let { state } = addPlan(empty, 'Checked');
+    expect(summaryOf(state, { ...everything, unverified: true })).toBeNull();
+    // A medicine that the chosen sections leave out does not count.
+    ({ state } = addPlan(state, 'Unchecked', {}, unchecked));
+    expect(summaryOf(state)?.summary).toBe(
+      'The strength of 1 medicine was not checked against the package.',
+    );
+    expect(
+      summaryOf(state, { ...everything, plan: false, home: false }),
+    ).toBeNull();
+  });
+
+  it('counts a strength that only a planned change brings', () => {
+    const onlyPlan = { ...everything, taken: false, home: false };
+    const { state: checked, planId, medicineId } = addPlan(empty, 'New pack');
+    expect(summaryOf(checked, onlyPlan)).toBeNull();
+    // The strength of the new label, or the old one that is no longer checked.
+    for (const amount of [250, 500]) {
+      const strength = `Paracetamol, ${amount} mg per tablet`;
+      const state = changePlan(
+        saveMedicine(checked, medicineId, {
+          ...unchecked,
+          name: 'New pack',
+          ingredients: [{ name: 'Paracetamol', amount, unit: 'mg', per: 1 }],
+        }),
+        planId,
+        { amount: 2, startOn: '2026-11-20' },
+      );
+      const card = medicationCard(state, onlyPlan, english, now);
+      expect(card.plan!.plans).toMatchObject([
+        {
+          strengths: ['Paracetamol, 500 mg per tablet'],
+          upcoming: { details: amount === 500 ? [] : [strength] },
+        },
+      ]);
+      expect(card.unverified!.medicines).toMatchObject([
+        { name: 'New pack', strengths: [strength] },
+      ]);
+    }
+  });
+
+  it('follows a later check of the same strength, but not of another one', () => {
+    const { state: initial, medicineId, dose } = fixture();
+    const name = 'Example medicine';
+    const recorded = mutate(
+      saveMedicine(initial, medicineId, { ...unchecked, name }),
+      dose(),
+    );
+    const taken = { ...everything, plan: false, home: false };
+    expect(summaryOf(recorded, taken)?.medicines).toHaveLength(1);
+    // The dose keeps the label of its day, and nobody can check that one again.
+    expect(
+      summaryOf(saveMedicine(recorded, medicineId, { name }), taken),
+    ).toBeNull();
+    const other = saveMedicine(recorded, medicineId, {
+      name,
+      ingredients: [{ name: 'Paracetamol', amount: 250, unit: 'mg', per: 1 }],
+    });
+    expect(summaryOf(other)?.medicines).toMatchObject([
+      { strengths: ['Paracetamol, 500 mg per tablet'] },
+    ]);
+    // One medicine with two unchecked strengths stays one entry.
+    const both = saveMedicine(recorded, medicineId, {
+      ...unchecked,
+      name,
+      ingredients: [{ name: 'Paracetamol', amount: 250, unit: 'mg', per: 1 }],
+    });
+    expect(summaryOf(both)?.medicines).toMatchObject([
+      {
+        strengths: [
+          'Paracetamol, 500 mg per tablet',
+          'Paracetamol, 250 mg per tablet',
+        ],
+      },
+    ]);
+  });
 });
 
 describe('image PDF', () => {
