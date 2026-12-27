@@ -139,6 +139,10 @@ function describePlan(version: Regimen, i18n: Localizer) {
   };
 }
 
+function medicineName({ name, genericName }: CardMedicine, { tr }: Localizer) {
+  return genericName ? tr('card.nameWithGeneric', { name, genericName }) : name;
+}
+
 function plannedChange(
   current: Regimen,
   next: Regimen,
@@ -159,6 +163,9 @@ function plannedChange(
         ? tr('card.planFromAsNeeded', from)
         : tr('card.planFrom', { ...from, times: after.times }),
     details: [
+      ...(before.name === after.name && before.genericName === after.genericName
+        ? []
+        : [medicineName(after, i18n)]),
       ...(before.strengths.join(separator) === strengths ? [] : [strengths]),
       ...(before.instructions === after.instructions
         ? []
@@ -332,12 +339,7 @@ export function medicationCardText(
   const { tr } = i18n;
   const line = (item: CardMedicine, extra: string[]) =>
     [
-      item.genericName
-        ? tr('card.nameWithGeneric', {
-            name: item.name,
-            genericName: item.genericName,
-          })
-        : item.name,
+      medicineName(item, i18n),
       item.strengths.join(tr('card.strengthSeparator')),
       item.amount,
       ...extra,
