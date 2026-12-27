@@ -79,8 +79,12 @@ export const connections = {
   thisDevice: 'This device',
   reconnect: 'Reconnect',
   signOutDetail:
-    'Sign out to remove this device’s downloaded copy and return to local records. Server records and AI connections remain. Use Settings to delete connected records and revoke all clients.',
+    'Signing out removes the downloaded copy. You can also delete your local records. Server records and AI connections stay the same.',
   signOut: 'Sign out',
+  deleteLocal: 'Also delete local records on this device',
+  deleteWarning: 'Deletion cannot be undone.',
+  localDeleteAfterSignOut:
+    'You’re signed out. Your local records are still on this device.',
   reconnectTitle: 'Reconnect your space',
   signIn: 'Sign in',
 } as const;

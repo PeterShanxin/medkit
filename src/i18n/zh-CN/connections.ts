@@ -79,8 +79,11 @@ export const connections: Messages = {
   thisDevice: '本机',
   reconnect: '重新连接',
   signOutDetail:
-    '退出登录会删除本机下载的副本，并回到本地记录。服务器上的记录和 AI 连接会保留。要删除在线记录并撤销所有应用的授权，请前往“设置”。',
+    '退出登录会删除本机下载的副本。你也可以选择删除本地记录。服务器上的记录和 AI 连接会保留。',
   signOut: '退出登录',
+  deleteLocal: '同时删除这台设备上的本地记录',
+  deleteWarning: '删除后无法恢复。',
+  localDeleteAfterSignOut: '已退出登录。本地记录仍保存在本机。',
   reconnectTitle: '重新连接在线空间',
   signIn: '登录',
 };

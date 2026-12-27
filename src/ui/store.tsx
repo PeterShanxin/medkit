@@ -43,7 +43,8 @@ interface StoreContext {
   connected: boolean;
   signInRequired: boolean;
   connect(key: string, upload: boolean): Promise<void>;
-  disconnect(): Promise<void>;
+  hasLocalRecords(): Promise<boolean>;
+  disconnect(deleteLocal?: boolean): Promise<Message | null>;
 }
 const Context = createContext<StoreContext | null>(null);
 
@@ -191,11 +192,11 @@ function SessionProvider({
       setBusy(false);
     }
   };
-  const erase = async () => {
-    if (!service) return;
+  const erase = async (target = service) => {
+    if (!target) return;
     setBusy(true);
     try {
-      setState(await service.erase());
+      setState(await target.erase());
       channel?.postMessage('changed');
     } finally {
       setBusy(false);
@@ -225,11 +226,35 @@ function SessionProvider({
           setService(null);
           setAttempt((value) => value + 1);
         },
-        disconnect: async () => {
+        hasLocalRecords: async () => {
+          const local = await openStore(name);
+          try {
+            const records = await local.read();
+            // Every local save adds an audit entry, including theme changes.
+            return !!records?.audit.some(
+              (entry) => entry.action !== 'preferences.save',
+            );
+          } finally {
+            local.close();
+          }
+        },
+        disconnect: async (deleteLocal = false) => {
           await signOutConnection(() => service?.close());
+          let failure: Message | null = null;
+          if (deleteLocal && mode === 'personal') {
+            try {
+              const local = new MedkitService(await openStore(name), () =>
+                emptyState(uuid()),
+              );
+              await erase(local).finally(() => local.close());
+            } catch {
+              failure = message('connections.localDeleteAfterSignOut');
+            }
+          }
           setState(emptyState(uuid()));
           setService(null);
           setAttempt((value) => value + 1);
+          return failure;
         },
         exportRecords: async () => {
           if (!service) throw userError('error.loading');
