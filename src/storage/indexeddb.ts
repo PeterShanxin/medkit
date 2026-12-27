@@ -29,18 +29,33 @@ export function openIndexedDb(
             };
             read.onerror = () => fail(userError('error.recordsNotRead'));
           }),
-        transact: (update) =>
+        transact: (update, downloadVersion) =>
           new Promise((done, fail) => {
             const transaction = database.transaction('records', 'readwrite');
             const records = transaction.objectStore('records');
             let result: State;
             let error: unknown;
+            const version =
+              downloadVersion === undefined
+                ? null
+                : records.get('serverVersion');
             const read = records.get('state');
             read.onsuccess = () => {
               try {
                 const current = read.result ? validateState(read.result) : null;
-                result = validateState(update(current));
-                records.put(result, 'state');
+                const stored = version?.result;
+                const next = update(
+                  current,
+                  Number.isSafeInteger(stored) && stored >= 0
+                    ? stored
+                    : undefined,
+                );
+                result = validateState(next);
+                // Keeping a newer download must keep its version in the same transaction.
+                if (!version || next !== current) {
+                  records.put(result, 'state');
+                  if (version) records.put(downloadVersion, 'serverVersion');
+                }
               } catch (cause) {
                 error = cause;
                 transaction.abort();

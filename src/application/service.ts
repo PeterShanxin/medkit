@@ -5,7 +5,11 @@ import { transition } from '../domain/transition';
 
 export interface RecordStore {
   read(): Promise<State | null>;
-  transact(update: (current: State | null) => State): Promise<State>;
+  // Only the connected Web cache stores a server version alongside the records.
+  transact(
+    update: (current: State | null, serverVersion?: number) => State,
+    downloadVersion?: number,
+  ): Promise<State>;
   clear(): Promise<void>;
   close(): void;
 }

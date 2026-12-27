@@ -1,10 +1,12 @@
 import { openDatabase } from '../integrations/server/sqlite';
 import { afterEach, expect, it, vi } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { openIndexedDb } from '../src/storage/indexeddb';
 import { randomUUID } from 'node:crypto';
 import { ConnectedService } from '../src/storage/connected-client';
 import type { RecordStore } from '../src/application/service';
-import type { State } from '../src/domain/model';
-import { fixture, medicineInput } from './fixtures';
+import { emptyState, type State } from '../src/domain/model';
+import { fixture, medicineInput, mutate } from './fixtures';
 import { english } from '../src/i18n';
 import { RequestError } from '../integrations/server/database';
 import { Records } from '../integrations/server/records';
@@ -234,4 +236,236 @@ it('allows correcting a definitively rejected form submission', async () => {
   expect(JSON.parse(fetcher.mock.lastCall![1].body).commands).toEqual([
     corrected,
   ]);
+});
+
+const reply = (state: State, version: number) =>
+  Response.json({ state, version });
+
+function delayedRequest() {
+  let finish!: (response: Response) => void;
+  const delayed = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const fetcher = vi
+    .fn()
+    .mockReturnValueOnce(delayed)
+    .mockRejectedValue(new TypeError('Offline'));
+  vi.stubGlobal('fetch', fetcher);
+  return { finish, fetcher };
+}
+
+it('keeps a saved dose on screen and after an offline restart across tabs', async () => {
+  const f = fixture();
+  const factory = new IDBFactory();
+  const tab = async () =>
+    new ConnectedService(
+      await openIndexedDb('downloads', factory),
+      f.state.profile.id,
+    );
+  const a = await tab(),
+    b = await tab();
+  vi.stubGlobal('fetch', async () => reply(f.state, 1));
+  await a.load();
+  await b.load();
+  const { finish, fetcher } = delayedRequest();
+  const refresh = a.load();
+  const other = delayedRequest();
+  const across = b.load();
+  const command = f.dose();
+  const saved = mutate(f.state, command);
+  other.fetcher.mockResolvedValueOnce(reply(saved, 2));
+  const result = await a.execute({
+    operationId: randomUUID(),
+    commands: [command],
+  });
+  expect(result.doses).toHaveLength(1);
+  finish(reply(f.state, 1));
+  other.finish(reply(f.state, 1));
+  const late = await Promise.all([refresh, across]);
+  a.close();
+  b.close();
+  const restarted = await tab();
+  const offline = await restarted.load();
+  restarted.close();
+  expect(
+    [...late, offline].map((state) => [
+      state.doses.length,
+      state.batches[0]!.quantity,
+    ]),
+  ).toEqual([
+    [1, 9],
+    [1, 9],
+    [1, 9],
+  ]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a newer save from another device when a local save returns late', async () => {
+  const { client, cache, f } = setup();
+  vi.stubGlobal('fetch', async () => reply(f.state, 1));
+  await client.load();
+  const { finish, fetcher } = delayedRequest();
+  const command = f.dose();
+  const local = mutate(f.state, command);
+  const remote = mutate(local, f.dose());
+  const slow = client.execute({
+    operationId: randomUUID(),
+    commands: [command],
+  });
+  fetcher.mockResolvedValueOnce(reply(remote, 3));
+  await client.load();
+  finish(reply(local, 2));
+  expect(await slow).toEqual(remote);
+  expect(await cache.read()).toEqual(remote);
+});
+
+it('accepts a newer device version even from the earlier request', async () => {
+  const { client, cache, f } = setup();
+  const remote = mutate(f.state, f.dose());
+  const { finish, fetcher } = delayedRequest();
+  const slow = client.load();
+  fetcher.mockResolvedValueOnce(reply(f.state, 1));
+  await client.load();
+  finish(reply(remote, 2));
+  expect(await slow).toEqual(remote);
+  expect(await cache.read()).toEqual(remote);
+});
+
+it.each(['erase', 'undo'])(
+  'keeps the records after %s when a refresh returns late',
+  async (action) => {
+    const { client, cache, f } = setup();
+    const dose = f.dose();
+    const taken = mutate(f.state, dose);
+    const next =
+      action === 'erase'
+        ? emptyState(f.state.profile.id)
+        : mutate(taken, {
+            type: 'dose.void',
+            id: dose.id,
+            reason: 'Example',
+            returnStock: true,
+          });
+    vi.stubGlobal('fetch', async () => reply(taken, 1));
+    await client.load();
+    const { finish, fetcher } = delayedRequest();
+    const slow = client.load();
+    fetcher.mockResolvedValueOnce(reply(next, 2));
+    if (action === 'erase') await client.erase();
+    else await client.load();
+    finish(reply(taken, 1));
+    expect(await slow).toEqual(next);
+    expect(await cache.read()).toEqual(next);
+  },
+);
+
+it('keeps the second theme when the first successful save returns last', async () => {
+  const { client, cache, f } = setup();
+  const theme = (value: 'dark' | 'light') => ({
+    type: 'preferences.save' as const,
+    id: f.state.profile.id,
+    theme: value,
+  });
+  const save = (value: 'dark' | 'light') =>
+    client.execute({ operationId: randomUUID(), commands: [theme(value)] });
+  const dark = mutate(f.state, theme('dark'));
+  const light = mutate(dark, theme('light'));
+  vi.stubGlobal('fetch', async () => reply(f.state, 1));
+  await client.load();
+  const { finish, fetcher } = delayedRequest();
+  const slow = save('dark');
+  fetcher
+    .mockResolvedValueOnce(reply(dark, 2))
+    .mockResolvedValueOnce(reply(light, 3));
+  await client.load();
+  await save('light');
+  finish(reply(dark, 2));
+  expect(await slow).toEqual(light);
+  expect(await cache.read()).toEqual(light);
+});
+
+it('confirms a lower version after an offline read and can save to a restored server', async () => {
+  const { client, f } = setup();
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(reply(mutate(f.state, f.dose()), 8))
+    .mockRejectedValueOnce(new TypeError('Offline'))
+    .mockResolvedValueOnce(reply(f.state, 1))
+    .mockResolvedValueOnce(reply(f.state, 1));
+  vi.stubGlobal('fetch', fetcher);
+  await client.load();
+  await client.load();
+  const command = f.dose(2);
+  const mutation = { operationId: randomUUID(), commands: [command] };
+  await expect(client.execute(mutation)).rejects.toThrow('Refresh');
+  expect(await client.load()).toEqual(f.state);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  fetcher.mockResolvedValueOnce(reply(mutate(f.state, command), 2));
+  await client.execute(mutation);
+  expect(JSON.parse(fetcher.mock.lastCall![1].body).version).toBe(1);
+});
+
+it('ignores a failed refresh that overlaps a successful save', async () => {
+  const { client, f } = setup();
+  vi.stubGlobal('fetch', async () => reply(f.state, 1));
+  await client.load();
+  const { finish, fetcher } = delayedRequest();
+  const refresh = client.load();
+  const command = f.dose();
+  const saved = mutate(f.state, command);
+  fetcher.mockResolvedValueOnce(reply(saved, 2));
+  await client.execute({ operationId: randomUUID(), commands: [command] });
+  finish(Response.json({ error: 'Expired' }, { status: 401 }));
+  expect(await refresh).toEqual(saved);
+  expect(client.syncProblem).toEqual([]);
+  expect(client.signInRequired).toBe(false);
+});
+
+it('keeps a save that arrives while confirming a possible restore', async () => {
+  const { client, cache, f } = setup();
+  const initial = mutate(f.state, f.dose());
+  const next = mutate(initial, f.dose());
+  vi.stubGlobal('fetch', async () => reply(initial, 8));
+  await client.load();
+  const { finish, fetcher } = delayedRequest();
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(reply(f.state, 1))
+      .mockImplementation(fetcher),
+  );
+  const low = client.load();
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+  fetcher.mockResolvedValueOnce(reply(next, 9));
+  await client.load();
+  finish(reply(f.state, 1));
+  expect(await low).toEqual(next);
+  expect(await cache.read()).toEqual(next);
+});
+
+it('checks a response sent before another tab confirmed a restore', async () => {
+  const f = fixture();
+  const factory = new IDBFactory();
+  const tab = async () =>
+    new ConnectedService(
+      await openIndexedDb('restore', factory),
+      f.state.profile.id,
+    );
+  const a = await tab(),
+    b = await tab();
+  const old = mutate(f.state, f.dose());
+  vi.stubGlobal('fetch', async () => reply(old, 8));
+  await a.load();
+  await b.load();
+  const { finish, fetcher } = delayedRequest();
+  const pending = b.load();
+  fetcher.mockImplementation(async () => reply(f.state, 1));
+  expect(await a.load()).toEqual(f.state);
+  finish(reply(old, 8));
+  expect(await pending).toEqual(f.state);
+  fetcher.mockRejectedValue(new TypeError('Offline'));
+  expect(await a.load()).toEqual(f.state);
+  a.close();
+  b.close();
 });

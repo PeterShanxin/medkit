@@ -69,7 +69,11 @@ export async function connectionRequest(
   return value;
 }
 export class ConnectedService {
-  private current: ConnectedRecords | null = null;
+  private latest: ConnectedRecords | null = null;
+  private online = false;
+  private get current() {
+    return this.online ? this.latest : null;
+  }
   private versions = new WeakMap<State, number>();
   /** Why the shown records may be out of date, one message per sentence. */
   syncProblem: Message[] = [];
@@ -80,29 +84,78 @@ export class ConnectedService {
     private cache: RecordStore,
     readonly subject: string,
   ) {}
-  private async accept(raw: unknown): Promise<State> {
+  private async request(
+    path: string,
+    body?: unknown,
+    confirm?: number,
+  ): Promise<State> {
+    const started = this.latest;
+    const raw = await connectionRequest(path, body, this.subject);
     if (this.closed) throw userError('error.sessionEnded');
     const value = connectedRecordsSchema.parse(raw);
     validateState(value.state);
     if (value.state.profile.id !== this.subject)
       throw userError('error.accountMismatch');
-    this.current = value;
-    this.versions.set(value.state, value.version);
-    this.syncProblem = [];
-    this.signInRequired = false;
-    try {
-      await this.cache.transact(() => value.state);
-    } catch {
-      this.syncProblem = [message('error.savedWithoutCopy')];
+
+    // A slower request can still carry a newer save from another device.
+    const previous = this.latest;
+    // A reply sent before a confirmed restore can have a higher version.
+    if (started && previous && previous.version < started.version)
+      return this.refresh();
+    if (previous && value.version < previous.version) {
+      if (previous !== started) return previous.state;
+      // A restore can lower the version. Check again after seeing the higher one.
+      if (confirm === undefined) return this.refresh(previous.version);
     }
-    return value.state;
-  }
-  async load(): Promise<State> {
+
+    let accepted = value;
+    let copied = true;
     try {
-      return await this.accept(
-        await connectionRequest('records', undefined, this.subject),
-      );
+      await this.cache.transact((cached, version) => {
+        // Another tab can advance the download even during a restore check.
+        if (
+          cached?.profile.id === this.subject &&
+          version !== undefined &&
+          version !== confirm &&
+          (version > value.version ||
+            (confirm === undefined && started && version < started.version))
+        ) {
+          accepted = { state: cached, version };
+          return cached;
+        }
+        return value.state;
+      }, value.version);
+    } catch {
+      copied = false;
+    }
+    if (this.closed) throw userError('error.sessionEnded');
+    if (
+      this.latest &&
+      this.latest !== previous &&
+      this.latest.version >= accepted.version
+    )
+      return this.latest.state;
+    if (accepted !== value && confirm === undefined)
+      return this.refresh(accepted.version);
+    this.latest = accepted;
+    this.online = true;
+    this.versions.set(accepted.state, accepted.version);
+    this.syncProblem = copied ? [] : [message('error.savedWithoutCopy')];
+    this.signInRequired = false;
+    return accepted.state;
+  }
+  load(): Promise<State> {
+    return this.refresh();
+  }
+  private async refresh(confirm?: number): Promise<State> {
+    const started = this.latest;
+    try {
+      return await this.request('records', undefined, confirm);
     } catch (error) {
+      if (this.closed) throw error;
+      if (this.latest && this.latest !== started) return this.latest.state;
+      const cached = await this.cache.read();
+      if (this.latest && this.latest !== started) return this.latest.state;
       this.signInRequired =
         error instanceof ConnectionError && error.status === 401;
       // The banner's own Sign in again button says what to do; the text says what happened.
@@ -110,11 +163,10 @@ export class ConnectedService {
         ? message('error.sessionExpired')
         : errorMessage(error, 'error.refreshFailed');
       this.syncProblem = [problem];
-      const cached = await this.cache.read();
       if (!cached) throw error;
       if (cached.profile.id !== this.subject)
         throw userError('error.cacheMismatch');
-      this.current = null;
+      this.online = false;
       this.syncProblem = [problem, message('error.showingDownloaded')];
       return validateState(cached);
     }
@@ -156,16 +208,7 @@ export class ConnectedService {
   ): Promise<State> {
     if (this.closed) throw userError('error.sessionEnded');
     if (version === undefined) throw userError('error.refreshFirst');
-    return this.accept(
-      await connectionRequest(
-        'records',
-        {
-          ...mutation,
-          version,
-        },
-        this.subject,
-      ),
-    );
+    return this.request('records', { ...mutation, version });
   }
   async export(): Promise<string> {
     const state = await this.load();
@@ -181,13 +224,7 @@ export class ConnectedService {
   }
   async erase(): Promise<State> {
     if (!this.current) throw userError('error.reconnectToDelete');
-    return this.accept(
-      await connectionRequest(
-        'erase',
-        { version: this.current.version },
-        this.subject,
-      ),
-    );
+    return this.request('erase', { version: this.current.version });
   }
   close() {
     this.closed = true;
