@@ -354,7 +354,9 @@ test('a correction does not save after another tab counted the new batch', async
   await other.getByLabel('Actual quantity (tablet)', { exact: true }).fill('5');
   await other.getByLabel('Reason', { exact: true }).fill('Counted');
   await button(other, 'Update stock').click();
-  await expect(other.getByRole('dialog')).toHaveCount(0);
+  await expect(
+    other.getByText('5 tablet', { exact: true }).first(),
+  ).toBeVisible();
 
   await page.bringToFront();
   await button(page, 'Save correction').click();
