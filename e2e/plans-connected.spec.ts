@@ -337,7 +337,7 @@ test.describe('on this device', () => {
     const planned = brief(page, 'From Dec 28, 2026');
     await reviewChange(page, '2', '2026-12-28');
     await button(page, 'Save change').click();
-    await expect(button(page, 'Save change')).toBeHidden();
+    await expect(page.getByText(/^Plan change saved: /)).toBeVisible();
     await page.reload();
     await expect(planned).toBeVisible();
     await expect(brief(page, '1 tablet · 08:00')).toBeVisible();
