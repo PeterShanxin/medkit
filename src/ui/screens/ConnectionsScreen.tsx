@@ -30,6 +30,7 @@ import {
   Notice,
   Panel,
   SectionTitle,
+  Toggle,
 } from '../components';
 import { PageHeading } from '../Shell';
 import { useI18n } from '../language';
@@ -47,7 +48,8 @@ export function ConnectionsScreen() {
   const router = useRouter();
   const i18n = useI18n();
   const { tr, say, date, dateTime } = i18n;
-  const { state, connected, connect, disconnect, refresh, mode } = useRecords();
+  const records = useRecords();
+  const { state, connected, connect, disconnect, refresh, mode } = records;
   const subject = connected ? state?.profile.id : undefined;
   const connectionRequest = useCallback(
     (path: string, body?: unknown) => request(path, body, subject),
@@ -78,6 +80,7 @@ export function ConnectionsScreen() {
   const [aiWrites, setAiWrites] = useState<AiWriteSettings | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
+  const [deleteLocal, setDeleteLocal] = useState<boolean | null>(null);
   // The expired-session banner links here with ?reconnect=1 to open sign-in directly,
   // also when this screen is already open; closing the form clears the flag so the
   // banner can open it again.
@@ -128,6 +131,7 @@ export function ConnectionsScreen() {
     );
   }, [connected, connectionRequest]);
   useEffect(() => {
+    setDeleteLocal(null);
     setSelected(null);
     setReceived([]);
     setConnections([]);
@@ -489,13 +493,36 @@ export function ConnectionsScreen() {
                   label={tr('connections.signOut')}
                   kind="secondary"
                   disabled={working}
-                  onPress={() => void action(disconnect)}
+                  onPress={() =>
+                    void action(async () => {
+                      // Unreadable local records must not prevent sign-out.
+                      if (await records.hasLocalRecords().catch(() => false))
+                        setDeleteLocal(false);
+                      else await disconnect();
+                    })
+                  }
                 />
               </View>
             </Panel>
           </>
         )}
       </View>
+      {deleteLocal !== null && (
+        <FormDialog
+          title={tr('connections.signOut')}
+          submitLabel={tr('connections.signOut')}
+          destructive={deleteLocal}
+          onClose={() => setDeleteLocal(null)}
+          onSubmit={async () => setError(await disconnect(deleteLocal))}
+        >
+          <Toggle
+            label={tr('connections.deleteLocal')}
+            hint={tr('connections.deleteWarning')}
+            value={deleteLocal}
+            onChange={setDeleteLocal}
+          />
+        </FormDialog>
+      )}
       {reconnecting && (
         <FormDialog
           title={tr('connections.reconnectTitle')}
