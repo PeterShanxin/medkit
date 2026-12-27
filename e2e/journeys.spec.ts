@@ -377,3 +377,32 @@ test('an open medication card is made again when the date changes', async ({
     /As of 24 Dec 2026\n[\s\S]*As needed[\s\S]*25 Nov 2026 to 24 Dec 2026/,
   );
 });
+
+test('another tab can save an allergy without losing an open draft', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  for (const tab of [page, other]) {
+    await tab.goto('/settings');
+    await tab.getByRole('button', { name: 'Edit context' }).click();
+  }
+  const notes = page.getByLabel('Other safety context (optional)', {
+    exact: true,
+  });
+  await notes.fill('Example note');
+  await other.getByRole('button', { name: /^Allergies/ }).click();
+  await other.getByRole('button', { name: 'Record known allergies' }).click();
+  await other
+    .getByLabel('Known allergies (comma-separated)', { exact: true })
+    .fill('Example pollen');
+  await other.getByRole('button', { name: 'Save context' }).click();
+  // The background refresh must not change which profile the open form edits.
+  await expect(page.getByText(/Example pollen/)).toBeAttached();
+  await page.getByRole('button', { name: 'Save context' }).click();
+  await expect(page.getByText(/This record changed/)).toBeVisible();
+  await expect(notes).toHaveValue('Example note');
+  await expect(notes).toBeEditable();
+  await other.reload();
+  await expect(other.getByText(/Example pollen/)).toBeVisible();
+});

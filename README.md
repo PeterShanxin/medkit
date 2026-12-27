@@ -10,6 +10,7 @@ MedKit is a local-first Expo application for responsive Web, iOS, and Android. T
 
 - Add, edit, search, and archive medicines, including Chinese names and combination ingredients.
 - Manage separate batches, expiry dates, locations, stock thresholds, and intentional stock adjustments.
+- If another tab saves changes to the same local safety context, medicine details or batch details, the form stays open so you can copy your edits before reopening it.
 - Record scheduled or as-needed plans. Pause, resume, complete, or discontinue a plan.
 - Change a plan from today or a later date. MedKit shows what changes before it saves. Earlier days and recorded doses keep the plan they had, and a planned change can be edited or cancelled. The medication card shows the current plan in a section of its own.
 - Confirm actual doses, missed or skipped scheduled doses, and corrections. Only explicit consumption changes stock.

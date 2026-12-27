@@ -58,6 +58,8 @@ export const error: Messages = {
   adjustDiscardedBatch: '已丢弃的库存不能调整，请添加新批次。',
   planUnitMismatch: '计划的单位必须和药品的单位一致。',
   planFinished: '已结束的计划会留在历史中。要重新开始，请添加新计划。',
+  editConflict:
+    '这条记录已更改，你的修改未保存。请先复制修改内容，再重新打开表单。',
   planChanged: '打开之后，这个计划又有了变动，所以没有保存。请关闭后重新打开。',
   planReload: '这个计划今天有更改。请重新载入 MedKit，再试一次。',
   changeInPast: '改动只能从今天或以后开始，请换一个日期。',

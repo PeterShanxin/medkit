@@ -196,7 +196,11 @@ function SessionProvider({
     if (!target) return;
     setBusy(true);
     try {
-      setState(await target.erase());
+      const records = await target.erase();
+      if (latest.current === target) {
+        setState(records);
+        setProblem(syncProblem(target));
+      }
       channel?.postMessage('changed');
     } finally {
       setBusy(false);

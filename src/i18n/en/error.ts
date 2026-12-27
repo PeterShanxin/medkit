@@ -63,6 +63,8 @@ export const error = {
   planUnitMismatch: 'The plan unit must match the medicine unit.',
   planFinished:
     'A finished plan stays in history. Create a new plan to restart.',
+  editConflict:
+    'This record changed. Your edits weren’t saved. Copy them, then reopen the form.',
   planChanged:
     'This plan changed after you opened it, so nothing was saved. Close this form and open it again.',
   planReload:
