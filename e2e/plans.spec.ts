@@ -1,17 +1,31 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: true });
 const morning = new Date(2026, 11, 26, 9, 0);
 
-/** One medicine with a plan of one tablet at 08:00, on the Plans page. */
-async function addPlan(page: Page) {
+/** One medicine with a daily plan of one tablet, on the Plans page. */
+async function addPlan(
+  page: Page,
+  {
+    strength,
+    time,
+    start = '2026-12-01',
+  }: {
+    strength?: string;
+    time?: string;
+    start?: string;
+  } = {},
+) {
   await page.goto('/');
   await button(page, 'Add your first medicine').click();
   await page
     .getByLabel('Medicine name', { exact: true })
     .fill('Example tablets');
   await page.getByLabel('Ingredient 1', { exact: true }).fill('Example');
+  if (strength)
+    await page.getByLabel('Strength 1', { exact: true }).fill(strength);
   await page.getByLabel('Quantity (tablet)', { exact: true }).fill('20');
   await button(page, 'Add to cabinet').click();
   await expect(button(page, 'Add to cabinet')).toBeHidden();
@@ -19,10 +33,11 @@ async function addPlan(page: Page) {
   await button(page, 'Add plan').click();
   await page.getByLabel('Planned amount (tablet)', { exact: true }).fill('1');
   await button(page, 'Scheduled').click();
+  if (time) await page.getByLabel('Time 1', { exact: true }).fill(time);
   await page
     .getByLabel('Instructions', { exact: true })
     .fill('Synthetic instruction');
-  await page.getByLabel('Start date', { exact: true }).fill('2026-12-01');
+  await page.getByLabel('Start date', { exact: true }).fill(start);
   await button(page, 'Save plan').click();
   await expect(button(page, 'Change plan')).toBeVisible();
 }
@@ -54,6 +69,167 @@ const cardText = async (page: Page) => {
   return (await card.getAttribute('aria-label'))!;
 };
 const inDialog = (page: Page) => page.getByRole('dialog');
+
+test('planned time preserves the selected dose day', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 26, 10));
+  await addPlan(page);
+  await button(page, 'Record dose').click();
+  const at = page.getByLabel('When (local time)', { exact: true });
+  await at.fill('2026-12-25T10:00');
+  await button(page, 'Planned time: 08:00').click();
+  await expect(at).toHaveValue('2026-12-25T08:00');
+  await button(page, 'Confirm dose taken').click();
+  await expect(inDialog(page)).toBeHidden();
+  await expect(page.getByText(/^Recorded today: /)).toBeHidden();
+});
+
+test('a correction keeps an explicit deduction when the batch returns', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(morning);
+  await addPlan(page);
+  await button(page, 'Record dose').click();
+  await button(page, 'Dose outcome: Taken').click();
+  await button(page, 'Missed').click();
+  await button(page, 'Record missed dose').click();
+  await expect(inDialog(page)).toBeHidden();
+  await page.getByRole('link', { name: 'Cabinet', exact: true }).click();
+  await button(page, 'Open Example tablets').click();
+  await button(page, 'Edit batch 1').click();
+  await page.getByLabel('Acquisition date (optional)').fill('2026-12-26');
+  await button(page, 'Save batch').click();
+  await expect(inDialog(page)).toBeHidden();
+  await button(page, 'Adjust batch 1').click();
+  await page.getByLabel('Actual quantity (tablet)').fill('7');
+  await page.getByLabel('Reason', { exact: true }).fill('Counted again');
+  await button(page, 'Update stock').click();
+  await expect(inDialog(page)).toBeHidden();
+
+  await button(page, 'Correct record').click();
+  await button(page, 'Dose outcome: Missed').click();
+  await button(page, 'Taken').click();
+  const deduct = page.getByRole('checkbox', { name: /^Deduct this amount/ });
+  await expect(deduct).not.toBeChecked();
+  await deduct.click();
+  await expect(deduct).toBeChecked();
+  const at = page.getByLabel('When (local time)');
+  await at.fill('2026-12-25T09:00');
+  await expect(deduct).toBeHidden();
+  await at.fill('2026-12-26T09:00');
+  await button(page, 'Save correction').click();
+  await expect(inDialog(page)).toBeHidden();
+  await page.reload();
+  await expect(page.getByText(/^[67] tablet$/).last()).toHaveText('6 tablet');
+});
+
+test('a paused plan offers no shortcuts, even for an earlier day', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(morning);
+  await addPlan(page);
+  await button(page, 'Pause').click();
+  await button(page, 'Confirm status').click();
+  await expect(button(page, 'Resume')).toBeVisible();
+  await button(page, 'Record dose').click();
+  const shortcut = button(page, /^Planned time:/);
+  await expect(shortcut).toBeHidden();
+  await page.getByLabel('When (local time)').fill('2026-12-25T10:00');
+  await expect(shortcut).toBeHidden();
+});
+
+test.describe('when the clocks change in New York', () => {
+  test.use({ timezoneId: 'America/New_York' });
+
+  test('a shortcut keeps the first 01:30 when saved after the second', async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date('2026-11-01T06:29:00Z'));
+    await addPlan(page, { time: '01:30', start: '2026-10-01' });
+    await button(page, 'Record dose').click();
+    const shortcut = button(page, 'Planned time: 01:30');
+    await expect(shortcut).toBeVisible();
+    await shortcut.click();
+    await expect(page.getByLabel('When (local time)')).toHaveValue(
+      '2026-11-01T01:30',
+    );
+    await page.clock.setFixedTime(new Date('2026-11-01T06:31:00Z'));
+    await button(page, 'Confirm dose taken').click();
+    await expect(inDialog(page)).toBeHidden();
+
+    await page.getByRole('link', { name: 'Settings', exact: true }).click();
+    const download = page.waitForEvent('download');
+    await button(page, 'Export all records').click();
+    const file = await download;
+    const content = await readFile(await file.path(), 'utf8');
+    expect(JSON.parse(content).state.doses[0].at).toBe(
+      '2026-11-01T05:30:00.000Z',
+    );
+  });
+
+  test('shortcuts follow the schedule and skip missing local times', async ({
+    page,
+  }) => {
+    await page.clock.setFixedTime(new Date('2026-12-26T15:00:00Z'));
+    await addPlan(page);
+    await button(page, 'Change plan').click();
+    await page.getByLabel('Time 1', { exact: true }).fill('02:30');
+    await button(page, 'Review changes').click();
+    await save(page);
+
+    await page.clock.setFixedTime(new Date('2027-03-15T04:05:00Z'));
+    await button(page, 'Record dose').click();
+    const at = page.getByLabel('When (local time)', { exact: true });
+    const shortcut = button(page, 'Planned time: 02:30');
+    await expect(shortcut).toBeHidden();
+    await at.fill('2027-03-13T12:00');
+    await expect(shortcut).toBeVisible();
+    await at.fill('2027-03-14T12:00');
+    await expect(shortcut).toBeHidden();
+    await at.fill('2026-12-25T12:00');
+    await expect(button(page, 'Planned time: 08:00')).toBeVisible();
+    await expect(shortcut).toBeHidden();
+    await at.clear();
+    await expect(button(page, /^Planned time:/)).toBeHidden();
+  });
+});
+
+test('backdating across a formulation change requires review', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(morning);
+  await addPlan(page, { strength: '500' });
+  await page.getByRole('link', { name: 'Cabinet', exact: true }).click();
+  await button(page, 'Open Example tablets').click();
+  await button(page, 'Edit medicine').click();
+  const medicine = page.url();
+  await page.getByLabel('Strength 1', { exact: true }).fill('650');
+  await button(page, 'Save medicine').click();
+  await expect(button(page, 'Save medicine')).toBeHidden();
+  await page.getByRole('link', { name: 'Plans', exact: true }).click();
+  await reviewChange(page, { amount: '2' });
+  await save(page);
+
+  await button(page, 'Record dose').click();
+  await page
+    .getByLabel('When (local time)', { exact: true })
+    .fill('2026-12-25T20:00');
+  await expect(page.getByLabel('Amount (tablet)', { exact: true })).toHaveValue(
+    '1',
+  );
+  await button(page, 'Confirm dose taken').click();
+  await expect
+    .soft(
+      page.getByText(/^The formulation changed after this plan was created/),
+    )
+    .toBeVisible();
+  await page.goto(medicine);
+  await expect
+    .soft(page.getByText('20 tablet', { exact: true }).last())
+    .toBeVisible();
+  await expect(
+    page.getByText('No actual doses recorded for this medicine.'),
+  ).toBeVisible();
+});
 
 test('a change from today keeps the dose of this morning and the earlier plan', async ({
   page,

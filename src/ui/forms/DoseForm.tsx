@@ -1,8 +1,7 @@
-import { useState } from 'react';
+import { type RefObject, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { message, UserError, userError } from '../../i18n';
 import {
-  type Batch,
   type Dose,
   type Regimen,
   type State,
@@ -47,20 +46,8 @@ const batchesOf = (
         (!batch.discarded || batch.id === original),
     )
     .sort((a, b) =>
-      (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999'),
+      (a.expiresOn ?? '9999-12-31').localeCompare(b.expiresOn ?? '9999-12-31'),
     );
-
-/** Every medicine starts with a batch, so that a dose is not left out of the stock. */
-function usualBatch(state: State, medicineId: string): Batch | undefined {
-  const stocked = batchesOf(state, medicineId).filter(
-    (batch) => batch.quantity > 0,
-  );
-  return (
-    stocked.find(
-      (batch) => batch.expiresOn && batch.expiresOn >= localDate(),
-    ) ?? stocked.find((batch) => !batch.expiresOn)
-  );
-}
 
 interface Draft {
   medicineId: string;
@@ -74,16 +61,33 @@ interface Draft {
 }
 type Change = (change: Partial<Draft>) => void;
 type Stock = Pick<Draft, 'batchId' | 'deduct'>;
+interface StockChoice {
+  batchChosen?: boolean;
+  /** A manual yes applies to that batch. A manual no leaves stock alone. */
+  deductFrom?: string | null;
+}
 
-/** Every dose starts as taken from the stock. */
-const usualStock = (state: State, medicineId: string): Stock => {
-  const batch = usualBatch(state, medicineId);
-  return { batchId: batch?.id ?? '', deduct: !!batch };
-};
+/** Prefer the earliest expiry among batches available on the dose day. */
+function usualStock(
+  state: State,
+  medicineId: string,
+  day: string | null,
+): Stock {
+  const batch =
+    day &&
+    batchesOf(state, medicineId).find(
+      (item) =>
+        item.quantity > 0 &&
+        (!item.acquiredOn || item.acquiredOn <= day) &&
+        (!item.expiresOn || item.expiresOn >= day),
+    );
+  return { batchId: batch ? batch.id : '', deduct: !!batch };
+}
 
 function DoseFields({
   draft,
   change,
+  choice,
   plan,
   fixedMedicine,
   plannedTimes = [],
@@ -95,12 +99,12 @@ function DoseFields({
 }: {
   draft: Draft;
   change: Change;
+  /** Keep manual choices with the form, even while the correction fields are hidden. */
+  choice: RefObject<StockChoice>;
   plan?: Regimen;
   fixedMedicine?: boolean;
   plannedTimes?: string[];
-  /** The batch and the deduction to start with for a medicine. */
-  stockOf(medicineId: string): Stock;
-  /** Whether a dose of this batch usually leaves the stock. */
+  stockOf(medicineId: string, day: string | null): Stock;
   deducts?(batchId: string): boolean;
   /** Stays in the list, also after it was discarded. */
   originalBatchId?: string | null;
@@ -116,6 +120,15 @@ function DoseFields({
   const batches = batchesOf(state!, draft.medicineId, originalBatchId);
   const batch = batches.find((item) => item.id === draft.batchId);
   const at = tryDateTime(draft.at);
+  const day = at && localDate(at);
+  const changeTime = (at: string) => {
+    const time = tryDateTime(at);
+    const { batchChosen, deductFrom } = choice.current;
+    if (!time || batchChosen) return change({ at });
+    const stock = stockOf(draft.medicineId, localDate(time));
+    if (deductFrom !== undefined) stock.deduct = stock.batchId === deductFrom;
+    change({ at, ...stock });
+  };
   return (
     <>
       {fixedMedicine ? (
@@ -133,9 +146,10 @@ function DoseFields({
           }))}
           onChange={(medicineId) => {
             if (medicineId === draft.medicineId) return;
+            choice.current = {};
             change({
               medicineId,
-              ...stockOf(medicineId),
+              ...stockOf(medicineId, day),
               // The same number of tablets can be right. Tablets instead of mL cannot.
               amount:
                 medicines.find((item) => item.id === medicineId)?.unit ===
@@ -170,7 +184,7 @@ function DoseFields({
         label={tr('forms.doseAt')}
         kind="datetime-local"
         value={draft.at}
-        onChange={(at) => change({ at })}
+        onChange={changeTime}
       />
       {!!plannedTimes.length && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -180,7 +194,7 @@ function DoseFields({
               label={tr('forms.plannedTime', { time: planned.slice(-5) })}
               kind="secondary"
               small
-              onPress={() => change({ at: planned })}
+              onPress={() => changeTime(planned)}
             />
           ))}
         </View>
@@ -191,6 +205,7 @@ function DoseFields({
             label={tr('forms.inventoryBatch')}
             value={draft.batchId}
             onChange={(batchId) => {
+              choice.current.batchChosen = true;
               if (batchId !== draft.batchId)
                 change({ batchId, deduct: deducts(batchId) });
             }}
@@ -206,12 +221,18 @@ function DoseFields({
                   item.expiresOn
                     ? tr('forms.expiresOn', { date: item.expiresOn })
                     : tr('forms.expiryUnknown'),
+                  ...(item.acquiredOn
+                    ? [tr('medicine.acquired', { date: item.acquiredOn })]
+                    : []),
                   ...(item.discarded ? [tr('common.discarded')] : []),
                 ].join(' · '),
               })),
             ]}
           />
-          {batch?.expiresOn && at && batch.expiresOn < localDate(at) && (
+          {batch?.acquiredOn && day && batch.acquiredOn > day && (
+            <Notice>{tr('forms.laterBatchNotice')}</Notice>
+          )}
+          {batch?.expiresOn && day && batch.expiresOn < day && (
             <Notice>{tr('forms.expiredBatchNotice')}</Notice>
           )}
           {batch && !batch.discarded && (
@@ -219,7 +240,10 @@ function DoseFields({
               label={tr('forms.deductStock')}
               hint={deductHint}
               value={draft.deduct}
-              onChange={(deduct) => change({ deduct })}
+              onChange={(deduct) => {
+                choice.current.deductFrom = deduct ? draft.batchId : null;
+                change({ deduct });
+              }}
             />
           )}
         </>
@@ -275,16 +299,24 @@ function recordCommand(
   };
 }
 
-/** Today's planned times that have passed, to record a dose later in the day. */
-function passedTimes(plan: Regimen | undefined, now: Date): string[] {
-  if (plan?.kind !== 'scheduled') return [];
-  const [today, clock] = formatDateTimeInput(now).split(' ') as [
-    string,
-    string,
-  ];
+/** A planned time can be missing when the clocks move forward. */
+function passedTimes(plan: Regimen | undefined, at: string | null): string[] {
+  const day = at && localDate(at);
+  if (
+    !day ||
+    plan?.kind !== 'scheduled' ||
+    plan.status !== 'active' ||
+    day < plan.startOn ||
+    (plan.endOn && day > plan.endOn)
+  )
+    return [];
+  const now = Date.now();
   return plan.times
-    .filter((time) => time < clock)
-    .map((time) => `${today} ${time}`);
+    .map((time) => `${day} ${time}`)
+    .filter((planned) => {
+      const time = tryDateTime(planned);
+      return time && Date.parse(time) < now;
+    });
 }
 
 export function DoseForm({
@@ -300,8 +332,8 @@ export function DoseForm({
   const { tr } = i18n;
   const { state, run } = useRecords();
   const { showDose } = useSaved();
-  const [opened] = useState(() => new Date());
   const [id] = useState(uuid);
+  const choice = useRef<StockChoice>({});
   const [draft, setDraft] = useState<Draft>(() => {
     const medicines = state!.medicines.filter((item) => !item.archived);
     // With several medicines, the person chooses. A preselected one is easy to overlook.
@@ -309,26 +341,31 @@ export function DoseForm({
       plan?.medicineId ??
       medicineId ??
       (medicines.length === 1 ? medicines[0]!.id : '');
+    const now = new Date();
     return {
       medicineId: initial,
-      ...usualStock(state!, initial),
+      ...usualStock(state!, initial, localDate(now)),
       amount: plan?.amount.toString() ?? '',
-      at: formatDateTimeInput(opened),
+      at: formatDateTimeInput(now),
       outcome: 'taken',
       episodeId: plan?.episodeId ?? '',
       notes: '',
     };
   });
+  // During a repeated hour the same clock reading can mean a different time at save.
+  const [resolvedAt, setResolvedAt] = useState(() => tryDateTime(draft.at));
   // After midnight, a person can record a dose of the day before a change.
   const [version, setVersion] = useState(plan);
   const [amountTyped, setAmountTyped] = useState(false);
   const change: Change = (next) => {
     if (next.amount !== undefined) setAmountTyped(true);
     // A half-typed date says nothing about the day.
-    const time = next.at !== undefined && plan && tryDateTime(next.at);
-    const planned = time
-      ? (versionOn(state!, plan.id, localDate(time)) ?? plan)
-      : version;
+    const time = next.at === undefined ? undefined : tryDateTime(next.at);
+    if (time !== undefined) setResolvedAt(time);
+    const planned =
+      time && plan
+        ? (versionOn(state!, plan.id, localDate(time)) ?? plan)
+        : version;
     setVersion(planned);
     setDraft((current) => ({
       ...current,
@@ -348,7 +385,8 @@ export function DoseForm({
           [
             recordCommand(state!, draft, {
               id,
-              plan: version && canLink(state!, version) ? version : plan,
+              plan: version,
+              at: resolvedAt ?? undefined,
             }),
           ],
           edit,
@@ -359,10 +397,11 @@ export function DoseForm({
       <DoseFields
         draft={draft}
         change={change}
+        choice={choice}
         plan={version}
         fixedMedicine={!!plan}
-        stockOf={(medicineId) => usualStock(state!, medicineId)}
-        plannedTimes={passedTimes(plan, opened)}
+        stockOf={(medicineId, day) => usualStock(state!, medicineId, day)}
+        plannedTimes={passedTimes(version, resolvedAt)}
       />
       {version && version.id !== plan?.id && (
         <Notice>
@@ -419,8 +458,8 @@ export function CorrectDoseForm({
   // The dose left the package when it was first recorded, not when it was corrected.
   const countedLater = (batchId: string) =>
     countedAfter(state!, firstRecord(state!, dose.id), batchId);
-  const stockNow = (medicineId: string): Stock => {
-    const { batchId } = usualStock(state!, medicineId);
+  const stockNow = (medicineId: string, day: string | null): Stock => {
+    const { batchId } = usualStock(state!, medicineId, day);
     return { batchId, deduct: !!batchId && !countedLater(batchId) };
   };
   // The answers rest on the stock of this moment. Saving checks that it is still the same.
@@ -431,7 +470,7 @@ export function CorrectDoseForm({
       medicineId: dose.medicineId,
       ...(dose.outcome === 'taken'
         ? { batchId: batch?.id ?? '', deduct: returns }
-        : stockNow(dose.medicineId)),
+        : stockNow(dose.medicineId, localDate(dose.at))),
       amount: dose.amount.toString(),
       at: formatDateTimeInput(new Date(dose.at)),
       outcome: dose.outcome,
@@ -441,6 +480,7 @@ export function CorrectDoseForm({
     return { counted, returns, initial: draft };
   });
   const [draft, setDraft] = useState(initial);
+  const choice = useRef<StockChoice>({});
   const [remove, setRemove] = useState(false);
   const [reason, setReason] = useState('');
   const [returnStock, setReturn] = useState(returns);
@@ -448,10 +488,10 @@ export function CorrectDoseForm({
     batchId === initial.batchId
       ? initial.deduct
       : !!batchId && !countedLater(batchId);
-  const stockOf = (medicineId: string): Stock =>
-    medicineId === initial.medicineId
+  const stockOf = (medicineId: string, day: string | null): Stock =>
+    dose.outcome === 'taken' && medicineId === initial.medicineId
       ? { batchId: initial.batchId, deduct: initial.deduct }
-      : stockNow(medicineId);
+      : stockNow(medicineId, day);
   const plan =
     draft.medicineId === dose.medicineId
       ? planForDay(state!, dose, draft.at)
@@ -532,6 +572,7 @@ export function CorrectDoseForm({
         <DoseFields
           draft={draft}
           change={(next) => setDraft((current) => ({ ...current, ...next }))}
+          choice={choice}
           plan={plan}
           // A medicine that was not taken always belongs to its plan.
           fixedMedicine={draft.outcome !== 'taken'}
