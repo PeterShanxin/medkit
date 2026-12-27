@@ -52,6 +52,14 @@ export function TodayScreen() {
   const [dosePlan, setDosePlan] = useState<Regimen | null>(null);
   if (!state) return null;
   const episodes = state.episodes.filter((episode) => !episode.resolvedAt);
+  let latest: (typeof state.observations)[number] | undefined;
+  for (const item of state.observations) {
+    if (
+      item.episodeId === episodes[0]?.id &&
+      (!latest || Date.parse(item.at) >= Date.parse(latest.at))
+    )
+      latest = item;
+  }
   const plans = activeMedications(state);
   const changes = plannedChanges(state);
   const alerts = [
@@ -131,14 +139,9 @@ export function TodayScreen() {
                 {episodes[0]!.title}
               </Copy>
               <Copy muted size={13} style={{ marginTop: 12, marginBottom: 23 }}>
-                {state.observations
-                  .filter((item) => item.episodeId === episodes[0]!.id)
-                  .slice(-1)
-                  .map(
-                    (item) =>
-                      `${item.symptom} · ${tr(`records.severity_${item.severity}`)}`,
-                  )
-                  .join('') || tr('today.noSymptoms')}
+                {latest
+                  ? `${latest.symptom} · ${tr(`records.severity_${latest.severity}`)}`
+                  : tr('today.noSymptoms')}
               </Copy>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 <Button
